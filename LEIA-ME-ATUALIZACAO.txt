@@ -1,0 +1,12 @@
+FunilZap — extensão 2.7.0
+
+ATUALIZAR (leva 1 minuto):
+1. Extraia este zip SOBRE A MESMA PASTA da extensão atual (aceite substituir).
+2. Abra chrome://extensions e clique em ↻ (recarregar) no FunilZap.
+3. No WhatsApp Web, Ctrl+F5.
+4. No painel do celular não deve aparecer aviso de versão. Se aparecer "PC sem sinal", abra o FunilZap
+   > Ajustes > Celular e confira o endereço (URL) e a chave.
+
+IMPORTANTE: carregar de OUTRA pasta cria uma extensão nova e PERDE funis, gatilhos e a conexão com o celular.
+Antes de mudar de pasta: Ajustes > Backup > Exportar (agora o backup inclui gatilhos e a conexão).
+Depois: Ajustes > Backup > Importar.

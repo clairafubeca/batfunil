@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "FunilZap",
+  "version": "2.7.0",
+  "description": "Funis de mensagens, imagens e áudios para o WhatsApp Web, com envio em um clique.",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "https://*.vercel.app/*",
+    "https://*.netlify.app/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_title": "FunilZap",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "src/mic-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "lib/wppconnect-wa.js",
+        "src/bridge.js",
+        "src/bridge-msgs.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "src/ogg.js",
+        "src/styles.js",
+        "src/store.js",
+        "src/media.js",
+        "src/bridge-client.js",
+        "src/engine-dom.js",
+        "src/runner.js",
+        "src/triggers.js",
+        "src/remote.js",
+        "src/ui.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
