@@ -1,4 +1,4 @@
-FunilZap — extensão 2.7.0
+FunilZap — extensão 2.8.0
 
 ATUALIZAR (leva 1 minuto):
 1. Extraia este zip SOBRE A MESMA PASTA da extensão atual (aceite substituir).

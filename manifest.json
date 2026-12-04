@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FunilZap",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Funis de mensagens, imagens e áudios para o WhatsApp Web, com envio em um clique.",
   "minimum_chrome_version": "111",
   "permissions": [
@@ -66,6 +66,7 @@
         "src/engine-dom.js",
         "src/runner.js",
         "src/triggers.js",
+        "src/alerts.js",
         "src/remote.js",
         "src/ui.js"
       ],
