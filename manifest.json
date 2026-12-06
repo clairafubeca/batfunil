@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BatZap",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "Funis de mensagens, imagens e áudios para o WhatsApp Web, com envio em um clique.",
   "minimum_chrome_version": "111",
   "permissions": [

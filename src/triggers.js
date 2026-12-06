@@ -5,7 +5,15 @@
   const K = 'zf_triggers';
   const KLOG = 'zf_trig_log';
   const startedAt = Date.now();
-  const DEF = { enabled: false, delayMin: 5, delayMax: 15, cooldownMin: 720, maxPerDay: 100, ignoreGroups: true, oneShot: true, rules: [] };
+  const RMK_DEF = {
+    enabled: true,
+    steps: [
+      { h: 3, text: 'Oi {nome}, conseguiu ver os valores que te mandei? Ficou alguma dúvida?', funnelId: '' },
+      { h: 24, text: '{nome}, a maioria dos nossos clientes fecha no compre 1 e leve 2, porque rende muito mais. Quer que eu separe o seu?', funnelId: '' },
+      { h: 48, text: 'Última chamada, {nome}! A condição do compre 1 e leve 2 é por tempo limitado. Posso garantir o seu?', funnelId: '' },
+    ],
+  };
+  const DEF = { enabled: false, delayMin: 5, delayMax: 15, cooldownMin: 720, maxPerDay: 100, ignoreGroups: true, oneShot: true, rules: [], rmk: RMK_DEF };
   let cfg = Object.assign({}, DEF);
   const buf = new Map(); // chatId -> {texts, name, phone, timer}
 
@@ -88,8 +96,10 @@
   }).catch(() => {}));
 
   async function load() {
-    const r = await chrome.storage.local.get([K, KENT, KLOG]);
+    const r = await chrome.storage.local.get([K, KENT, KLOG, KRMK]);
     cfg = Object.assign({}, DEF, r[K] || {});
+    cfg.rmk = structuredClone(cfg.rmk || RMK_DEF);
+    rmk = Object.assign(r[KRMK] || {}, rmk);
     const first = !r[KENT];
     ent = Object.assign(r[KENT] || {}, ent);
     const cut = Date.now() - 400 * 86400000;
@@ -161,8 +171,47 @@
     }, rnd(cfg.delayMin, cfg.delayMax) * 1000);
   }
 
+  /* ---------- Remarketing: quem recebeu o funil e ficou em silêncio ---------- */
+  const KRMK = 'zf_rmk';
+  let rmk = {}; // chatId -> { phone, given, t: fim do funil, n: mensagens já enviadas }
+  let rmkTimer = null;
+  const saveRmk = () => { clearTimeout(rmkTimer); rmkTimer = setTimeout(() => chrome.storage.local.set({ [KRMK]: rmk }), 400); };
+  const ADVANCE = (t) => !/^(Recebeu funil|Remarketing \d+)$/.test(t); // etiqueta de avanço (endereço, quer comprar, pedido…) encerra o remarketing
+  ZF.runner.onChange(() => {
+    for (const j of ZF.runner.jobs) {
+      if (j.state !== 'done' || j.rmkSeen || j.target.rmk || j.target.test || j.target.isGroup || !j.target.id) continue;
+      j.rmkSeen = true;
+      rmk[j.target.id] = { phone: j.target.phone || '', given: j.target.given || '', t: Date.now(), n: 0 };
+      saveRmk();
+    }
+  });
+  /** Um passo por vez (no máximo 1 envio por minuto), só das 9h às 20h. now: para testes. */
+  async function rmkTick(now = Date.now()) {
+    const hr = new Date(now).getHours();
+    if (!cfg.rmk.enabled || hr < 9 || hr >= 20 || !ZF.ctx.ready) return;
+    for (const [id, r] of Object.entries(rmk)) {
+      const step = cfg.rmk.steps[r.n];
+      const tags = (ZF.remote && ZF.remote.tagsOf(id, r.phone)) || [];
+      if (!step || now - r.t > 7 * 86400000 || tags.some(ADVANCE)) { delete rmk[id]; saveRmk(); continue; }
+      if (now - r.t < step.h * 3600000 || ZF.runner.isBusy(id)) continue;
+      r.n++;
+      saveRmk();
+      const target = { id, phone: r.phone, title: r.given || (r.phone ? '+' + r.phone : 'Conversa'), given: r.given, isGroup: false, rmk: true };
+      const st = await chrome.storage.local.get(['zf_funnels', 'zf_settings']);
+      const f = step.funnelId && (st.zf_funnels || []).find((x) => x.id === step.funnelId);
+      try {
+        if (f) ZF.runner.start(f, target, Object.assign({ presence: true, jitter: true, audioFile: true }, st.zf_settings || {}));
+        else await ZF.bridge.call('send', { chatId: id, kind: 'text', text: ZF.runner.fill(step.text, target) }, { timeout: 60000 });
+        if (ZF.remote) { ZF.remote.tag(target, 'Remarketing ' + r.n); ZF.remote.note({ k: 'trigger', title: `Remarketing ${r.n} → ${target.title}`, detail: f ? f.name : step.text.slice(0, 80) }); }
+      } catch (_) { r.n--; saveRmk(); } // falhou: tenta no próximo minuto
+      return;
+    }
+  }
+  setInterval(() => rmkTick(), 60000);
+
   window.addEventListener('message', (e) => {
     let d = e.data;
+    if (e.source === window && d && d.__zf === 'evt' && d.type === 'msg' && !d.fromMe && rmk[d.chatId]) { delete rmk[d.chatId]; saveRmk(); } // lead respondeu: para o remarketing
     if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg') return;
     const OK = ['chat', '', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard']; // ignora avisos do sistema
     if (!cfg.enabled || d.fromMe || !OK.includes(d.kind)) return;
@@ -182,7 +231,7 @@
   });
 
   load();
-  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf };
+  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf, rmkTick, rmkCount: () => (cfg.rmk.enabled ? Object.keys(rmk).length : 0) };
 
   /* ---------- Tela de configuração (mínima; usa helpers do painel) ---------- */
   ZF.triggersScreen = function ({ h, funnels, back }) {
@@ -211,6 +260,21 @@
       );
     }
     renderRules();
+    const rmkList = h('div', {});
+    function renderRmk() {
+      rmkList.replaceChildren(
+        ...cfg.rmk.steps.map((s, i) =>
+          h(
+            'div',
+            { class: 'step', style: 'margin-bottom:8px' },
+            h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, `Mensagem ${i + 1}`), h('small', {}, 'horas depois do fim do funil')), h('input', { type: 'number', min: 1, value: s.h, style: 'width:70px', 'aria-label': 'Horas', oninput: (e) => { s.h = Math.max(1, Number(e.target.value) || 1); touch(); } })),
+            h('textarea', { class: 'bubble', rows: 2, placeholder: 'Texto (ex.: Oi {nome}, ficou alguma dúvida?)', value: s.text || '', oninput: (e) => { s.text = e.target.value; touch(); } }),
+            h('div', { class: 'row srow' }, 'Ou enviar o funil:', h('select', { onchange: (e) => { s.funnelId = e.target.value; touch(); } }, h('option', { value: '' }, '— só o texto —'), funnels.map((f) => h('option', { value: f.id, selected: f.id === s.funnelId }, f.name))), h('button', { class: 'tbtn', onclick: () => { cfg.rmk.steps.splice(i, 1); touch(); renderRmk(); } }, 'Remover'))
+          )
+        )
+      );
+    }
+    renderRmk();
     return h(
       'div',
       { class: 'screen' },
@@ -225,6 +289,11 @@
         h('div', { class: 'gtitle' }, 'Regras (palavra-chave primeiro; “qualquer mensagem” só se nenhuma combinar)'),
         list,
         h('div', { class: 'group' }, h('button', { class: 'row addrow', onclick: () => { cfg.rules.push({ id: ZF.store.uid(), keywords: '', funnelId: '' }); touch(); renderRules(); } }, '+ Novo gatilho')),
+        h('div', { class: 'gtitle' }, 'Remarketing: quem recebeu o funil e não respondeu'),
+        h('div', { class: 'group' }, (() => { const b = h('button', { class: 'sw', role: 'switch', 'aria-checked': String(!!cfg.rmk.enabled), 'aria-label': 'Remarketing', onclick: () => { cfg.rmk.enabled = !cfg.rmk.enabled; b.setAttribute('aria-checked', String(cfg.rmk.enabled)); touch(); } }); return h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Mandar lembretes automáticos'), h('small', {}, `${Object.keys(rmk).length} lead(s) na fila agora`)), b); })()),
+        rmkList,
+        h('div', { class: 'group' }, h('button', { class: 'row addrow', onclick: () => { const last = cfg.rmk.steps[cfg.rmk.steps.length - 1]; cfg.rmk.steps.push({ h: last ? last.h + 24 : 3, text: '', funnelId: '' }); touch(); renderRmk(); } }, '+ Nova mensagem de remarketing')),
+        h('div', { class: 'hint' }, 'Cada mensagem sai depois do tempo indicado, contado a partir do fim do funil. Para sozinho se o lead responder ou ganhar uma etiqueta como "Mandou endereço", "Quer comprar" ou "Pedido agendado". Só envia das 9h às 20h, com o WhatsApp Web aberto. Use {nome} para o primeiro nome.'),
         h('div', { class: 'gtitle' }, 'Proteções'),
         h('div', { class: 'group' }, num('delayMin', 'Atraso mínimo (s)'), num('delayMax', 'Atraso máximo (s)'), num('cooldownMin', 'Não repetir para o mesmo contato por (min)'), num('maxPerDay', 'Limite de disparos por dia')),
         h('div', { class: 'hint' }, 'Só funciona com o WhatsApp Web aberto e o WA-JS ativo. Mensagens agrupadas: avalia 4 s depois da última.')

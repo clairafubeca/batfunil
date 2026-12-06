@@ -41,6 +41,10 @@
     }
     tags = next;
   }
+  const tagsOf = (id, phone) => {
+    const p = phoneOf(id, phone);
+    return (tags || []).map((f) => f.split('|')).filter(([c, q]) => c === id || (p && q === p)).map((x) => x[2]);
+  };
   const tag = (t, name = AUTO_TAG) => note({ k: 'tag', on: 1, f: [t.id, phoneOf(t.id, t.phone), name].join('|') });
 
   /* ---- mensagens recebidas (mesmo evento que alimenta os gatilhos) ---- */
@@ -119,6 +123,7 @@
       v: chrome.runtime.getManifest().version,
       wpp: !!ZF.ctx.ready,
       triggers: !!(ZF.triggers && ZF.triggers.enabled()),
+      rmk: ZF.triggers ? ZF.triggers.rmkCount() : 0,
       funnels: (st.zf_funnels || []).map((f) => ({ id: f.id, name: f.name, color: f.color, steps: f.steps.length })),
       jobs: ZF.runner.jobs.slice(-5).map((j) => ({ who: j.target.title || 'Conversa', funnel: j.funnelName, state: j.state, status: j.status, done: j.done, total: j.total })),
     };
@@ -215,7 +220,7 @@
     tick();
   });
 
-  ZF.remote = { note, tagged, tag };
+  ZF.remote = { note, tagged, tag, tagsOf };
 
   /* ---- tela de configuração (mínima) ---- */
   ZF.remoteScreen = function ({ h, back, toast }) {
