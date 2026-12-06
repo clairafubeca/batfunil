@@ -111,7 +111,7 @@
       if (['done', 'error', 'stopped'].includes(j.state) && j.done > 0 && !j.target.test && !j.target.isGroup) {
         tag(j.target); // etiqueta automática pós-funil
       }
-      if (j.state === 'done') note({ k: 'job', title: `${j.funnelName} enviado`, detail: who });
+      if (j.state === 'done') note({ k: 'job', title: `${j.funnelName} enviado`, detail: who, chatId: j.target.id, funnel: j.target.test || j.target.isGroup || j.target.rmk ? undefined : j.funnelName });
       else if (j.state === 'error') note({ k: 'job', title: `Falha: ${j.funnelName}`, detail: `${who} — ${j.error}`, bad: true });
       else if (j.state === 'stopped') note({ k: 'job', title: `${j.funnelName} interrompido`, detail: who });
     }
