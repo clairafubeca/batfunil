@@ -1,4 +1,4 @@
-/* FunilZap — interface (painel lateral estilo Apple, em Shadow DOM) */
+/* BatZap — interface (painel lateral estilo Apple, em Shadow DOM) */
 (function () {
   'use strict';
   const ZF = (self.ZF = self.ZF || {});
@@ -20,6 +20,7 @@
     return e;
   };
   const ICONS = {
+    bat: '<path class="f" d="M11.89 17.46C11.81 17.08 11.44 16.30 11.01 15.65C10.67 15.14 9.92 14.36 9.48 14.07C8.37 13.34 7.08 13.14 5.73 13.49C5.19 13.62 5.22 13.63 5.13 13.36C5.08 13.22 4.96 12.94 4.86 12.71C4.21 11.33 3.24 10.47 1.93 10.12C1.45 9.99 0.43 9.88 0.16 9.93C-0.05 9.97 -0.04 9.92 0.20 9.62C0.74 8.92 1.62 8.19 2.63 7.58C3.53 7.05 4.78 6.52 5.40 6.41C5.53 6.38 5.55 6.39 5.55 6.48C5.55 6.68 5.78 7.07 6.07 7.38C6.77 8.12 7.98 8.71 9.23 8.89C9.51 8.93 9.81 8.96 9.90 8.96L10.07 8.96L10.07 8.73C10.07 8.44 10.18 7.85 10.31 7.46L10.42 7.15L10.50 7.41C10.62 7.76 10.91 8.32 11.07 8.51L11.20 8.67L11.44 8.58C11.75 8.46 12.29 8.46 12.63 8.58C12.87 8.67 12.89 8.67 12.96 8.59C13.06 8.49 13.28 7.98 13.41 7.58C13.47 7.40 13.53 7.23 13.56 7.21C13.63 7.12 13.93 8.34 13.93 8.75L13.93 8.95L14.32 8.93C16.15 8.85 17.47 8.17 18.52 6.78C18.72 6.52 18.82 6.42 18.89 6.42C18.95 6.42 19.19 6.48 19.41 6.54C20.51 6.86 22.01 7.84 23.15 8.97C23.55 9.37 24.00 9.91 24.00 10.00C24.00 10.02 23.90 10.02 23.78 10.00C23.39 9.93 22.56 9.95 22.20 10.03C21.72 10.13 21.07 10.45 20.66 10.79C20.07 11.26 19.62 11.85 19.01 12.95C18.82 13.28 18.67 13.56 18.66 13.57C18.65 13.57 18.44 13.52 18.18 13.46C17.55 13.29 16.67 13.25 16.09 13.36C15.11 13.56 14.12 14.18 13.37 15.04C12.83 15.68 12.25 16.69 12.02 17.38C11.98 17.51 11.94 17.62 11.93 17.62C11.92 17.62 11.90 17.55 11.89 17.46Z"/>',
     bolt: '<path class="f" d="M13.2 2.2 4.6 13.6a.6.6 0 0 0 .5 1h5.3l-1.1 7a.5.5 0 0 0 .9.4l8.6-11.4a.6.6 0 0 0-.5-1h-5.3l1.1-7a.5.5 0 0 0-.9-.4z"/>',
     text: '<path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1.5-4.6A8.5 8.5 0 1 1 21 11.5z"/>',
     image: '<rect x="3" y="4.5" width="18" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.7"/><path d="m21 16-5-4.6L7.5 19.5"/>',
@@ -83,9 +84,9 @@
   // impede que atalhos/colar/arrastar do WhatsApp interfiram no que é digitado no painel
   ['keydown', 'keyup', 'keypress', 'paste', 'copy', 'cut', 'dragenter', 'dragover', 'drop'].forEach((ev) => host.addEventListener(ev, (e) => e.stopPropagation()));
 
-  const launcher = h('button', { class: 'launcher', title: 'Abrir FunilZap', 'aria-label': 'Abrir FunilZap', onclick: () => setOpen(true) }, ic('bolt'), h('span', { class: 'ldot' }));
+  const launcher = h('button', { class: 'launcher', title: 'Abrir BatZap', 'aria-label': 'Abrir BatZap', onclick: () => setOpen(true) }, ic('bat'), h('span', { class: 'ldot' }));
   const bodyEl = h('div', { class: 'body' });
-  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'FunilZap' }, bodyEl);
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'BatZap' }, bodyEl);
   const dockEl = h('div', { class: 'dock' });
   const toastsEl = h('div', { class: 'toasts' });
   root.append(h('style', {}, ZF.css), launcher, sheet, dockEl, toastsEl);
@@ -385,7 +386,7 @@
       : h(
           'div',
           { class: 'card' },
-          h('h4', {}, 'Bem-vindo ao FunilZap'),
+          h('h4', {}, 'Bem-vindo ao BatZap'),
           h('p', {}, 'Monte uma sequência de mensagens, imagens e áudios e envie tudo com um toque.'),
           h('ol', {}, h('li', {}, 'Toque em um funil e adicione as etapas.'), h('li', {}, 'Use “Testar comigo” para conferir o resultado.'), h('li', {}, 'Abra uma conversa e toque em Enviar.')),
           h('button', { class: 'pill', onclick: () => { S.settings.onboarded = true; store.saveSettings(S.settings); render(); } }, 'Entendi')
@@ -835,7 +836,7 @@
         h('div', { class: 'group', style: 'margin-top:8px' }, h('button', { class: 'row srow tap', onclick: copyDiag }, 'Copiar diagnóstico')),
         h('div', { class: 'gtitle' }, 'Backup'),
         h('div', { class: 'group' }, h('button', { class: 'row srow tap', onclick: exportAll }, 'Exportar funis e arquivos'), h('label', { class: 'row srow tap' }, 'Importar backup', h('input', { type: 'file', accept: 'application/json,.json', onchange: (e) => importAll(e.target.files[0]) }))),
-        h('div', { class: 'hint', style: 'padding-bottom:18px' }, 'O FunilZap usa a biblioteca aberta WA-JS. Automatizar o WhatsApp pode contrariar os termos do serviço e levar a bloqueios. Use só com contatos que esperam sua mensagem e evite intervalos muito curtos.')
+        h('div', { class: 'hint', style: 'padding-bottom:18px' }, 'O BatZap usa a biblioteca aberta WA-JS. Automatizar o WhatsApp pode contrariar os termos do serviço e levar a bloqueios. Use só com contatos que esperam sua mensagem e evite intervalos muito curtos.')
       )
     );
   }

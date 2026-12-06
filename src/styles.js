@@ -27,6 +27,7 @@ svg .f{fill:currentColor;stroke:none}
   font-size:19px;color:var(--blue);transition:transform .25s cubic-bezier(.2,.9,.25,1),width .25s}
 .launcher:hover{transform:translateX(-4px);width:38px}
 .launcher[hidden]{display:none}
+.launcher svg{font-size:26px}
 .ldot{width:8px;height:8px;border-radius:50%;background:var(--label3)}
 .ldot.on{background:var(--green)}.ldot.warn{background:var(--orange)}
 

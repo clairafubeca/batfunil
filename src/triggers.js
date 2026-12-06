@@ -62,6 +62,29 @@
     return kws(r).some((k) => t.includes(' ' + k + ' '));
   };
   const rnd = (a, b) => a + Math.random() * Math.max(0, b - a);
+  // lead com etiqueta (painel) ou que já entrou em QUALQUER funil: a mensagem dele é continuação da conversa, nunca um novo disparo
+  const blocked = (id, phone) => !!((ZF.remote && ZF.remote.tagged(id, phone)) || (cfg.oneShot !== false && enteredOf(id, phone)));
+
+  /* ---- resposta imediata a "preço?" no começo da conversa, em paralelo ao funil ---- */
+  const PRICE = /(^| )(preco|precos|valor|valores|quanto|qto|qnto|custa|custo)( |$)/;
+  const QUICK = ['Só um instante {nome}, já irei enviar os valores para você!', 'Opa {nome}, só um instantinho que já te mando os valores!', 'Já já te passo os valores {nome}, só um instante!'];
+  const quick = new Set(); // chatIds que já receberam a resposta rápida nesta sessão
+  function quickPrice(d) {
+    const t = norm(d.body);
+    if (d.isGroup || quick.has(d.chatId) || !PRICE.test(t) || !cfg.rules.some((r) => r.funnelId && (r.any || matches(r, t)))) return; // só quando um funil vai disparar
+    if (blocked(d.chatId, d.phone) || ZF.runner.isBusy(d.chatId)) return;
+    quick.add(d.chatId);
+    const text = ZF.runner.fill(QUICK[Math.floor(Math.random() * QUICK.length)], { given: d.given || '' });
+    ZF.bridge.call('send', { chatId: d.chatId, kind: 'text', text }, { timeout: 60000 }).catch(() => quick.delete(d.chatId));
+  }
+  async function forget(target) { // etiqueta tirada no painel: volta a ser lead novo (registro e intervalo por contato)
+    for (const k of keysOf(target.id, target.phone)) delete ent[k];
+    saveEnt();
+    const log = (await chrome.storage.local.get(KLOG))[KLOG];
+    if (!log || !log.last) return;
+    for (const k of Object.keys(log.last)) if (k.startsWith(target.id + '|')) delete log.last[k];
+    await chrome.storage.local.set({ [KLOG]: log });
+  }
 
   async function load() {
     const r = await chrome.storage.local.get([K, KENT, KLOG]);
@@ -107,12 +130,7 @@
     const text = norm(b.texts.join(' '));
     const rule = cfg.rules.find((r) => r.funnelId && !r.any && matches(r, text)) || cfg.rules.find((r) => r.funnelId && r.any); // palavra-chave tem prioridade; "qualquer mensagem" é o curinga
     if (!rule) return;
-    if (ZF.runner.isBusy(chatId)) return;
-    if (cfg.oneShot !== false) {
-      const seen = enteredOf(chatId, b.phone);
-      // lead que já entrou no funil: a resposta dele é continuação da conversa, não um novo disparo
-      if (seen && (rule.any || seen.f[rule.funnelId])) return;
-    }
+    if (ZF.runner.isBusy(chatId) || blocked(chatId, b.phone)) return;
     const log = await allowed(chatId, rule.id);
     if (!log) return;
     await mark(log, chatId, rule.id); // marca já: evita disparo duplicado durante o atraso
@@ -147,10 +165,11 @@
     b.name = d.given || b.name;
     b.timer = setTimeout(() => evaluate(d.chatId), 4000); // agrupa rajadas: avalia 4 s após a última mensagem
     buf.set(d.chatId, b);
+    quickPrice(d);
   });
 
   load();
-  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, entered: enteredOf };
+  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf };
 
   /* ---------- Tela de configuração (mínima; usa helpers do painel) ---------- */
   ZF.triggersScreen = function ({ h, funnels, back }) {
@@ -187,8 +206,8 @@
       h(
         'div',
         { class: 'scroll' },
-        h('div', { class: 'group' }, sw('enabled', 'Responder automaticamente'), sw('ignoreGroups', 'Ignorar grupos'), sw('oneShot', 'Cada funil só uma vez por lead')),
-        h('div', { class: 'hint' }, 'Ligado: quem já recebeu um funil não o recebe de novo, e “qualquer mensagem” só vale para quem nunca entrou em nenhum funil. A resposta do lead continua a conversa normalmente.'),
+        h('div', { class: 'group' }, sw('enabled', 'Responder automaticamente'), sw('ignoreGroups', 'Ignorar grupos'), sw('oneShot', 'Funil só uma vez por lead')),
+        h('div', { class: 'hint' }, 'Ligado: quem já entrou em qualquer funil não recebe outro automaticamente; a resposta dele continua a conversa. Lead com etiqueta no painel do celular também não recebe. Tire a etiqueta para liberar o funil de novo. Quem pergunta o preço logo no começo recebe na hora “Só um instante {nome}, já irei enviar os valores”, junto com o funil.'),
         h('div', { class: 'group' }, (() => { const b = h('button', { class: 'row srow tap', onclick: () => { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Toque de novo para confirmar'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Esquecer quem já entrou nos funis'; }, 4000); return; } ent = {}; saveEnt(); delete b.dataset.ok; b.textContent = 'Pronto: todos voltam a contar como novos'; } }, 'Esquecer quem já entrou nos funis'); return b; })()),
         h('div', { class: 'gtitle' }, 'Regras (palavra-chave primeiro; “qualquer mensagem” só se nenhuma combinar)'),
         list,

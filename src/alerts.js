@@ -1,4 +1,4 @@
-/* FunilZap — alertas: lê as mensagens do lead em tempo real e avisa no WhatsApp do dono
+/* BatZap — alertas: lê as mensagens do lead em tempo real e avisa no WhatsApp do dono
  * quando aparece objeção, endereço/CEP ou intenção de compra. Envia pelo próprio WhatsApp conectado. */
 (function () {
   'use strict';
@@ -37,7 +37,7 @@
     const said = b.texts.filter(Boolean).join('\n').slice(0, 600);
     const hh = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     return [
-      `🔔 *FunilZap · Lead pede atenção*`,
+      `🔔 *BatZap · Lead pede atenção*`,
       ``,
       `👤 *${b.name || 'Sem nome'}*`,
       `📱 ${fmtPhone(b.phone)}`,

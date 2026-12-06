@@ -1,4 +1,4 @@
-/* FunilZap — controle pelo celular: envia eventos/estado ao servidor e executa os comandos recebidos. Arquivo novo. */
+/* BatZap — controle pelo celular: envia eventos/estado ao servidor e executa os comandos recebidos. Arquivo novo. */
 (function () {
   'use strict';
   const ZF = (self.ZF = self.ZF || {});
@@ -15,11 +15,29 @@
     if (!cfg.enabled) return;
     queue.push(Object.assign({ t: Date.now() }, ev));
     if (queue.length > 200) queue.shift();
-    if (ev.k === 'msg' || ev.k === 'sent') flushSoon(); // mensagem do lead e confirmações vão na hora, sem esperar o próximo ciclo
+    if (ev.k === 'msg' || ev.k === 'sent' || ev.k === 'tag') flushSoon(); // mensagem do lead e confirmações vão na hora, sem esperar o próximo ciclo
   };
   let busy = false, again = false, flushT = null;
   const flushSoon = () => { clearTimeout(flushT); flushT = setTimeout(() => tick(), 300); };
   const save = () => chrome.storage.local.set({ [K]: cfg });
+
+  /* ---- etiquetas do painel: "chatId|telefone|etiqueta" (lead etiquetado não recebe funil automático) ---- */
+  const AUTO_TAG = 'Recebeu funil';
+  let tags = null; // null = ainda não sincronizou
+  const digits = (s) => String(s || '').replace(/\D/g, '');
+  const phoneOf = (id, phone) => digits(phone) || (/@c\.us$/.test(id || '') ? digits(String(id).split('@')[0]) : '');
+  const leadOf = (f) => f.split('|').slice(0, 2).join('|');
+  const tagged = (id, phone) => {
+    const p = phoneOf(id, phone);
+    return !!tags && tags.some((f) => { const [c, q] = f.split('|'); return c === id || (p && q === p); });
+  };
+  function setTags(next) {
+    if (tags) { // etiquetas tiradas no painel: o lead volta a poder receber funil
+      const still = new Set(next.map(leadOf));
+      for (const l of new Set(tags.map(leadOf))) if (!still.has(l)) { const [id, phone] = l.split('|'); ZF.triggers.forget({ id, phone }); }
+    }
+    tags = next;
+  }
 
   /* ---- mensagens recebidas (mesmo evento que alimenta os gatilhos) ---- */
   const AUD_KINDS = ['ptt', 'audio'];
@@ -81,6 +99,10 @@
       if (ref && ['done', 'error', 'stopped'].includes(j.state)) {
         runRefs.delete(j.id);
         note({ k: 'sent', ref, chatId: j.target.id, bad: j.state !== 'done' }); // confirma ao celular
+      }
+      if (['done', 'error', 'stopped'].includes(j.state) && j.done > 0 && !j.target.test && !j.target.isGroup) {
+        const f = [j.target.id, phoneOf(j.target.id, j.target.phone), AUTO_TAG].join('|');
+        note({ k: 'tag', on: 1, f }); // etiqueta automática pós-funil
       }
       if (j.state === 'done') note({ k: 'job', title: `${j.funnelName} enviado`, detail: who });
       else if (j.state === 'error') note({ k: 'job', title: `Falha: ${j.funnelName}`, detail: `${who} — ${j.error}`, bad: true });
@@ -169,6 +191,7 @@
           if (!res || !res.ok) throw new Error((res && res.error) || 'Sem resposta da extensão');
           status = { ok: Date.now(), err: '' };
           phone = !!res.data.phone;
+          if (Array.isArray(res.data.tags)) setTags(res.data.tags);
           for (const c of res.data.commands || []) await exec(c);
         } catch (e) {
           queue = events.concat(queue).slice(-200); // não perde os eventos: tenta de novo
@@ -189,7 +212,7 @@
     tick();
   });
 
-  ZF.remote = { note };
+  ZF.remote = { note, tagged };
 
   /* ---- tela de configuração (mínima) ---- */
   ZF.remoteScreen = function ({ h, back, toast }) {
