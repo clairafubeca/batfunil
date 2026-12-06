@@ -66,12 +66,12 @@
   const blocked = (id, phone) => !!((ZF.remote && ZF.remote.tagged(id, phone)) || (cfg.oneShot !== false && enteredOf(id, phone)));
 
   /* ---- resposta imediata a "preço?" no começo da conversa, em paralelo ao funil ---- */
-  const PRICE = /(^| )(preco|precos|valor|valores|quanto|qto|qnto|custa|custo)( |$)/;
+  const PRICE = /(^| )(preco|precos|valor|valores|qto|qnto|custa|custo|quanto (custa|e|fica|sai|ta|que|vai|seria))( |$)/; // "quanto tempo" não conta
   const QUICK = ['Só um instante {nome}, já irei enviar os valores para você!', 'Opa {nome}, só um instantinho que já te mando os valores!', 'Já já te passo os valores {nome}, só um instante!'];
   const quick = new Set(); // chatIds que já receberam a resposta rápida nesta sessão
   function quickPrice(d) {
     const t = norm(d.body);
-    if (d.isGroup || quick.has(d.chatId) || !PRICE.test(t) || !cfg.rules.some((r) => r.funnelId && (r.any || matches(r, t)))) return; // só quando um funil vai disparar
+    if (d.old || d.isGroup || quick.has(d.chatId) || !PRICE.test(t) || !cfg.rules.some((r) => r.funnelId && (r.any || matches(r, t)))) return; // só quando um funil vai disparar
     if (blocked(d.chatId, d.phone) || ZF.runner.isBusy(d.chatId)) return;
     quick.add(d.chatId);
     const text = ZF.runner.fill(QUICK[Math.floor(Math.random() * QUICK.length)], { given: d.given || '' });
@@ -132,6 +132,9 @@
     const rule = cfg.rules.find((r) => r.funnelId && !r.any && matches(r, text)) || cfg.rules.find((r) => r.funnelId && r.any); // palavra-chave tem prioridade; "qualquer mensagem" é o curinga
     if (!rule) return;
     if (ZF.runner.isBusy(chatId)) return;
+    if (b.old) { // chegou com o PC desligado: só dispara se ninguém respondeu pelo celular
+      try { if (await ZF.bridge.call('lastIsMine', { chatId })) return; } catch (_) { return; }
+    }
     const seen = enteredOf(chatId, b.phone), lead0 = { id: chatId, phone: b.phone };
     if (seen && b.phone && !ent['p:' + digits(b.phone)]) Object.keys(seen.f).forEach((f) => markEntered(lead0, f)); // une @lid e @c.us pelo telefone
     if (blocked(chatId, b.phone)) {
@@ -159,13 +162,16 @@
   }
 
   window.addEventListener('message', (e) => {
-    const d = e.data;
+    let d = e.data;
     if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg') return;
     const OK = ['chat', '', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard']; // ignora avisos do sistema
     if (!cfg.enabled || d.fromMe || !OK.includes(d.kind)) return;
     if (d.isGroup && cfg.ignoreGroups) return;
-    if (d.t && d.t * 1000 < startedAt - 3000) return; // histórico sincronizado: ignora
+    const old = !!(d.t && d.t * 1000 < startedAt - 3000); // chegou enquanto o PC estava desligado
+    if (old && d.t * 1000 < Date.now() - 12 * 3600000) return; // histórico antigo: ignora
     const b = buf.get(d.chatId) || { texts: [], name: '', phone: '' };
+    b.old = b.old || old;
+    d = Object.assign({}, d, { old });
     clearTimeout(b.timer);
     b.phone = d.phone || b.phone;
     b.texts.push(d.body || '');

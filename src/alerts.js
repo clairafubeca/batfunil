@@ -21,6 +21,7 @@
   ];
   const BUY = /\b(quero|pode mandar|pode enviar|fechado|fechar|vou querer|como faco (pra|para) (pedir|comprar)|aceito|bora|manda (pra|para) mim)\b/;
   const CEP = /\b\d{5}-?\d{3}\b/;
+  const TAG = { end: 'Mandou endereço', buy: 'Quer comprar' };
   const STREET = /\b(rua|r\.|avenida|av\.?|travessa|tv\.?|alameda|estrada|rodovia|praca|bairro|numero|n[ºo°]\s*\d)/;
 
   /** Classifica o texto do lead. Devolve a lista de avisos (vazia = nada a avisar). */
@@ -59,6 +60,7 @@
     const hits = classify(b.texts.join('\n'), b.loc).filter((h) => now - (last.get(chatId + '|' + h.k) || 0) > COOL);
     if (!hits.length) return;
     hits.forEach((h) => last.set(chatId + '|' + h.k, now));
+    if (ZF.remote) hits.forEach((h) => ZF.remote.tag({ id: chatId, phone: b.phone }, TAG[h.k] || h.label.replace('Objeção · ', 'Objeção: '))); // etapa visível no painel
     try {
       await ZF.bridge.call('send', { chatId: TO + '@c.us', kind: 'text', text: render(b, hits) }, { timeout: 60000 });
     } catch (e) {

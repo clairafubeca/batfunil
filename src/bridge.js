@@ -82,6 +82,13 @@
       return { ready: usable(s), state: s, chat, chatError, build };
     },
 
+    // a última mensagem da conversa é minha? (lead que chegou com o PC desligado e já foi atendido pelo celular)
+    async lastIsMine({ chatId }) {
+      need();
+      const ms = await WPP.chat.getMessages(chatId, { count: 1 });
+      return !!(ms && ms[0] && ms[0].id && ms[0].id.fromMe);
+    },
+
     async me() {
       need();
       const w = WPP.conn.getMyUserId();
