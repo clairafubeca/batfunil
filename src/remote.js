@@ -34,10 +34,14 @@
   function setTags(next) {
     if (tags) { // etiquetas tiradas no painel: o lead volta a poder receber funil
       const still = new Set(next.map(leadOf));
-      for (const l of new Set(tags.map(leadOf))) if (!still.has(l)) { const [id, phone] = l.split('|'); ZF.triggers.forget({ id, phone }); }
+      const gone = [...new Set(tags.map(leadOf))].filter((l) => !still.has(l));
+      const people = new Set(gone.map((l) => l.split('|')[1] || l)); // o mesmo lead pode ter etiqueta pelo @lid e pelo @c.us
+      // muitos de uma vez = Redis apagado, não ação manual: não libera ninguém (evita reenvio em massa)
+      if (people.size <= 3) gone.forEach((l) => { const [id, phone] = l.split('|'); ZF.triggers.forget({ id, phone }); });
     }
     tags = next;
   }
+  const tag = (t, name = AUTO_TAG) => note({ k: 'tag', on: 1, f: [t.id, phoneOf(t.id, t.phone), name].join('|') });
 
   /* ---- mensagens recebidas (mesmo evento que alimenta os gatilhos) ---- */
   const AUD_KINDS = ['ptt', 'audio'];
@@ -101,8 +105,7 @@
         note({ k: 'sent', ref, chatId: j.target.id, bad: j.state !== 'done' }); // confirma ao celular
       }
       if (['done', 'error', 'stopped'].includes(j.state) && j.done > 0 && !j.target.test && !j.target.isGroup) {
-        const f = [j.target.id, phoneOf(j.target.id, j.target.phone), AUTO_TAG].join('|');
-        note({ k: 'tag', on: 1, f }); // etiqueta automática pós-funil
+        tag(j.target); // etiqueta automática pós-funil
       }
       if (j.state === 'done') note({ k: 'job', title: `${j.funnelName} enviado`, detail: who });
       else if (j.state === 'error') note({ k: 'job', title: `Falha: ${j.funnelName}`, detail: `${who} — ${j.error}`, bad: true });
@@ -212,7 +215,7 @@
     tick();
   });
 
-  ZF.remote = { note, tagged };
+  ZF.remote = { note, tagged, tag };
 
   /* ---- tela de configuração (mínima) ---- */
   ZF.remoteScreen = function ({ h, back, toast }) {

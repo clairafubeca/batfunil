@@ -77,14 +77,15 @@
     const text = ZF.runner.fill(QUICK[Math.floor(Math.random() * QUICK.length)], { given: d.given || '' });
     ZF.bridge.call('send', { chatId: d.chatId, kind: 'text', text }, { timeout: 60000 }).catch(() => quick.delete(d.chatId));
   }
-  async function forget(target) { // etiqueta tirada no painel: volta a ser lead novo (registro e intervalo por contato)
+  let forgetQ = Promise.resolve();
+  const forget = (target) => (forgetQ = forgetQ.then(async () => { // etiqueta tirada no painel: volta a ser lead novo. Em fila: ler+gravar o log em paralelo perderia a limpeza
     for (const k of keysOf(target.id, target.phone)) delete ent[k];
     saveEnt();
     const log = (await chrome.storage.local.get(KLOG))[KLOG];
     if (!log || !log.last) return;
     for (const k of Object.keys(log.last)) if (k.startsWith(target.id + '|')) delete log.last[k];
     await chrome.storage.local.set({ [KLOG]: log });
-  }
+  }).catch(() => {}));
 
   async function load() {
     const r = await chrome.storage.local.get([K, KENT, KLOG]);
@@ -130,7 +131,13 @@
     const text = norm(b.texts.join(' '));
     const rule = cfg.rules.find((r) => r.funnelId && !r.any && matches(r, text)) || cfg.rules.find((r) => r.funnelId && r.any); // palavra-chave tem prioridade; "qualquer mensagem" é o curinga
     if (!rule) return;
-    if (ZF.runner.isBusy(chatId) || blocked(chatId, b.phone)) return;
+    if (ZF.runner.isBusy(chatId)) return;
+    const seen = enteredOf(chatId, b.phone), lead0 = { id: chatId, phone: b.phone };
+    if (seen && b.phone && !ent['p:' + digits(b.phone)]) Object.keys(seen.f).forEach((f) => markEntered(lead0, f)); // une @lid e @c.us pelo telefone
+    if (blocked(chatId, b.phone)) {
+      if (seen && ZF.remote && !ZF.remote.tagged(chatId, b.phone)) ZF.remote.tag(lead0); // lead de antes das etiquetas: passa a aparecer no painel
+      return;
+    }
     const log = await allowed(chatId, rule.id);
     if (!log) return;
     await mark(log, chatId, rule.id); // marca já: evita disparo duplicado durante o atraso
