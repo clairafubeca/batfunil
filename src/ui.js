@@ -245,6 +245,7 @@
     updateChatUI();
   }
   runner.onChange(renderDock);
+  ZF.followup.onChange(() => { const n = root.querySelector('[data-fu]'); if (n) n.textContent = ZF.followup.summary(); });
 
   /* ============================== Navegação / salvamento ============================== */
   let saveT = null;
@@ -270,7 +271,7 @@
   }
 
   function render(dir) {
-    const scr = S.screen === 'edit' ? editScreen() : S.screen === 'settings' ? settingsScreen() : S.screen === 'triggers' ? ZF.triggersScreen({ h, funnels: S.funnels, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'remote' ? ZF.remoteScreen({ h, toast, back: () => go('settings', { dir: 'back' }) }) : homeScreen();
+    const scr = S.screen === 'edit' ? editScreen() : S.screen === 'settings' ? settingsScreen() : S.screen === 'triggers' ? ZF.triggersScreen({ h, funnels: S.funnels, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'remote' ? ZF.remoteScreen({ h, toast, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'followup' ? ZF.followupScreen({ h, ic, toast, confirmDialog, showMenu, insertAtCursor, autosize, funnels: S.funnels, isOpen: () => S.open, back: () => go('home', { dir: 'back' }) }) : homeScreen();
     scr.classList.add(dir === 'fwd' ? 'in-right' : dir === 'back' ? 'in-left' : 'x');
     bodyEl.replaceChildren(scr);
     updateChatUI();
@@ -315,7 +316,7 @@
       toast('Abra uma conversa primeiro', 'err');
       return;
     }
-    const target = { id: chat.id, title: chat.title, given: chat.given, isGroup: chat.isGroup };
+    const target = { id: chat.id, title: chat.title, given: chat.given, isGroup: chat.isGroup, phone: chat.phone };
     if (chat.isGroup) {
       const ok = await confirmDialog({ title: 'Enviar para um grupo?', message: `“${chat.title}” é um grupo. Todos os participantes vão receber este funil.`, ok: 'Enviar' });
       if (!ok) return;
@@ -404,6 +405,7 @@
         'div',
         { class: 'scroll' },
         onboarding,
+        h('div', { class: 'group', style: 'margin-bottom:12px' }, h('button', { class: 'row', onclick: () => go('followup', { dir: 'fwd' }) }, h('span', { class: 'fi', style: '--c:#30d158' }, ic('clock')), h('span', { class: 'meta' }, h('span', { class: 't' }, 'Follow-ups'), h('span', { class: 's', 'data-fu': '' }, ZF.followup.summary())), h('span', { class: 'chev' }, ic('chevR')))),
         list,
         h('div', { class: 'hint' }, 'Nos textos, ', h('kbd', {}, '{nome}'), ' vira o primeiro nome do contato e ', h('kbd', {}, '{saudacao}'), ' vira Bom dia, Boa tarde ou Boa noite.')
       )
@@ -700,10 +702,15 @@
         touch();
       };
       const cur = () => Number(s.delay) || 0;
+      const mode = h('select', { 'aria-label': 'Quando enviar a próxima etapa', onchange: (e) => { s.wait = e.target.value; s.nudge = s.nudge || 5; touch(); renderSteps(); } }, [['', 'Seguir pelo tempo'], ['any', 'Só se responder qualquer coisa'], ['word', 'Só se responder algo específico']].map(([v, l]) => h('option', { value: v, selected: v === (s.wait || '') }, l)));
       return h(
         'div',
         { class: 'gap' },
-        h('div', { class: 'stepper', role: 'group', 'aria-label': 'Tempo de espera antes da próxima etapa' }, h('span', { class: 'lbl' }, ic('clock'), 'Aguardar'), h('button', { 'aria-label': 'Menos', onclick: () => set(cur() - (cur() > 10 ? 5 : 1)) }, '−'), val, h('button', { 'aria-label': 'Mais', onclick: () => set(cur() + (cur() >= 10 ? 5 : 1)) }, '+'))
+        h('div', { class: 'gwait' },
+          mode,
+          s.wait === 'word' ? h('input', { type: 'text', value: s.keywords || '', placeholder: 'Ex.: sim, quero, pode mandar', 'aria-label': 'Respostas aceitas, separadas por vírgula', oninput: (e) => { s.keywords = e.target.value; touch(); } }) : null,
+          s.wait ? h('label', {}, 'Sem resposta em', h('input', { type: 'number', min: 1, value: s.nudge || 5, oninput: (e) => { s.nudge = Math.max(1, Number(e.target.value) || 5); touch(); } }), 'min, enviar “?”') : null),
+        h('div', { class: 'stepper', role: 'group', 'aria-label': 'Tempo de espera antes da próxima etapa' }, h('span', { class: 'lbl' }, ic('clock'), s.wait ? 'Depois, aguardar' : 'Aguardar'), h('button', { 'aria-label': 'Menos', onclick: () => set(cur() - (cur() > 10 ? 5 : 1)) }, '−'), val, h('button', { 'aria-label': 'Mais', onclick: () => set(cur() + (cur() >= 10 ? 5 : 1)) }, '+'))
       );
     }
 
@@ -798,7 +805,7 @@
       try {
         const text = await file.text();
         JSON.parse(text);
-        const ok = await confirmDialog({ title: 'Importar backup?', message: 'Isso substitui todos os funis atuais.', ok: 'Importar', danger: true });
+        const ok = await confirmDialog({ title: 'Importar backup?', message: 'Isso substitui os funis atuais. Se o backup tiver gatilhos, conexão com o celular ou follow-ups, eles também substituem os atuais. Quem está em “não contactar” continua assim.', ok: 'Importar', danger: true });
         if (!ok) return;
         S.funnels = await store.importAll(text);
         if (store.lastImportHadExtra) { toast('Backup importado. Recarregando…'); setTimeout(() => location.reload(), 900); return; } // gatilhos/conexão restaurados: recarrega para valerem

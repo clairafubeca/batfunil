@@ -15,6 +15,12 @@ Funis de **mensagens, imagens e áudios** para o WhatsApp Web, com envio em um c
 
 Você pode trocar de conversa e disparar outro funil enquanto o primeiro ainda está rodando: cada envio tem seu cartão de progresso, com **Parar**.
 
+### Esperar a resposta do cliente
+Entre duas etapas, escolha quando a próxima sai: **Seguir pelo tempo**, **Só se responder qualquer coisa** ou **Só se responder algo específico** (palavras separadas por vírgula; ignora maiúsculas e acentos).
+- Sem resposta em X minutos, envia um “?” (uma vez só) e continua esperando, por até 48 h.
+- Depois da resposta, ainda conta o tempo de “Aguardar”. A espera sobrevive a um F5.
+- *Testar comigo* não espera a resposta.
+
 ### Variáveis nos textos e legendas
 | Variável | Resultado |
 |---|---|
@@ -25,6 +31,15 @@ Você pode trocar de conversa e disparar outro funil enquanto o primeiro ainda e
 - Aceita MP3, M4A, WAV, OGG etc. ou **grave direto** no painel.
 - A extensão converte para **OGG/Opus mono**, o formato nativo das mensagens de voz, e envia como **mensagem de voz** (com ondinha), tocando também no iPhone.
 - Com *Simular digitação e gravação* ligado, o contato vê “digitando…” e “gravando áudio…” pelo tempo do áudio.
+
+## Follow-ups (novo)
+Na tela inicial, toque em *Follow-ups*. Nada vem pronto: você cria as etapas e escreve as mensagens.
+1. **Etapas:** dê nome e cor, adicione mensagens e o tempo de cada uma (minutos, horas ou dias). O conteúdo pode ser um texto ou um funil seu.
+2. **Leads:** abra a conversa, escolha a etapa e toque em *Adicionar*. No lead dá para trocar de etapa, mudar a data, anotar, pausar, enviar agora ou marcar *Não contactar*.
+3. **Manual ou automático:** por padrão o lead aparece como *para enviar* e você toca em *Enviar*. Com *Enviar sozinho* ligado, sai no horário escolhido, no máximo 1 por minuto.
+- O tempo conta da última mensagem mandada ao lead. Se ele responder, a sequência para; se responder só “parar”, “pare”, “sair” ou “stop”, vira *Não contactar*.
+- Lead em follow-up não recebe gatilho nem remarketing automático.
+- Precisa do WhatsApp Web aberto. No backup, os leads voltam pausados.
 
 ## Gatilhos automáticos (novo)
 *Ajustes → Gatilhos automáticos*: ligue **Responder automaticamente**, crie regras (palavras-chave separadas por vírgula → funil) e ajuste as proteções.

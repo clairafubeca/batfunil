@@ -45,6 +45,8 @@
     return p;
   }
 
+  window.__zfPhoneOf = phoneOf; // usado também pela ponte (bridge.js)
+
   /* ---------- áudio: baixa, desenha a onda e converte para WAV (toca em qualquer celular) ---------- */
   function peaksOf(buf, n) {
     const ch = buf.getChannelData(0);
@@ -98,6 +100,10 @@
     const W = window.WPP;
     if (hooked) return true;
     if (!(W && (W.isReady || W.isFullReady) && typeof W.on === 'function')) return false;
+    if (!W.loader.isLoggedIn) { // o WhatsApp atual não emite mais main_loaded: sem isto, um login percebido tarde deixa o WA-JS sem receber mensagens
+      if (!W.conn.isAuthenticated()) return false;
+      W.loader.setLoggedIn();
+    }
     W.on('chat.new_message', async (m) => {
       try {
         const id = m.id || {};

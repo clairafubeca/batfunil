@@ -89,6 +89,25 @@
       return !!(ms && ms[0] && ms[0].id && ms[0].id.fromMe);
     },
 
+    /** Última mensagem de verdade da conversa (ignora avisos do sistema): { mine, t, body } ou null. */
+    async lastMsg({ chatId }) {
+      need();
+      const ms = (await WPP.chat.getMessages(chatId, { count: 10 })) || [];
+      const m = ms.filter((x) => ['chat', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard'].includes(x.type)).sort((a, b) => b.t - a.t)[0];
+      return m ? { mine: !!(m.id && m.id.fromMe), t: Number(m.t) || 0, body: m.type === 'chat' ? String(m.body || '') : '' } : null;
+    },
+
+    async phone({ chatId }) {
+      need();
+      return window.__zfPhoneOf(chatId);
+    },
+
+    async open({ chatId }) {
+      need();
+      await WPP.chat.openChatBottom(chatId);
+      return true;
+    },
+
     async me() {
       need();
       const w = WPP.conn.getMyUserId();

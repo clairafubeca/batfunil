@@ -63,6 +63,7 @@
       const used = new Set();
       funnels.forEach((f) => f.steps.forEach((s) => s.media && used.add(MEDIA + s.media.id)));
       const all = await chrome.storage.local.get(null);
+      (all.zf_waiting || []).forEach((j) => j.steps.forEach((s) => s.media && used.add(MEDIA + s.media.id))); // funis esperando resposta ainda vão enviar
       const stale = Object.keys(all).filter((k) => k.startsWith(MEDIA) && !used.has(k));
       if (stale.length) await chrome.storage.local.remove(stale);
     },
@@ -75,7 +76,7 @@
             const r = await chrome.storage.local.get(MEDIA + s.media.id);
             if (r[MEDIA + s.media.id]) media[s.media.id] = r[MEDIA + s.media.id];
           }
-      const extra = await chrome.storage.local.get(['zf_triggers', 'zf_remote']); // gatilhos e conexão com o celular também entram no backup
+      const extra = await chrome.storage.local.get(['zf_triggers', 'zf_remote', 'zf_followup']); // gatilhos, conexão com o celular e follow-ups também entram no backup
       return JSON.stringify({ app: 'zapfunil', version: 3, exportedAt: new Date().toISOString(), funnels, media, extra });
     },
     async importAll(text) {
@@ -85,7 +86,13 @@
       for (const [id, m] of Object.entries(d.media || {})) toSet[MEDIA + id] = m;
       toSet[K_FUNNELS] = d.funnels;
       store.lastImportHadExtra = false;
-      for (const k of ['zf_triggers', 'zf_remote']) if (d.extra && d.extra[k]) { toSet[k] = d.extra[k]; store.lastImportHadExtra = true; }
+      for (const k of ['zf_triggers', 'zf_remote', 'zf_followup']) if (d.extra && d.extra[k]) { toSet[k] = d.extra[k]; store.lastImportHadExtra = true; }
+      if (toSet.zf_followup) {
+        const fu = toSet.zf_followup, now = (await chrome.storage.local.get('zf_followup')).zf_followup;
+        const out = ((now && now.leads) || []).filter((l) => l.st === 'optout'); // backup antigo não libera quem pediu para sair
+        fu.leads = out.concat(fu.leads.filter((l) => !out.some((o) => o.id === l.id || (o.phone && o.phone === l.phone))));
+        fu.leads.forEach((l) => { if (l.st === 'on') l.st = 'paused'; }); // nem dispara mensagens sozinho
+      }
       await chrome.storage.local.set(toSet);
       return d.funnels;
     },

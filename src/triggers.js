@@ -62,6 +62,7 @@
     saveEnt();
   }
 
+  const OK = ['chat', '', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard']; // ignora avisos do sistema
   const norm = (s) =>
     (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   const kws = (r) => (r.keywords || '').split(/[,\n]/).map(norm).filter(Boolean);
@@ -69,9 +70,11 @@
     const t = ' ' + text + ' ';
     return kws(r).some((k) => t.includes(' ' + k + ' '));
   };
+  /** A mensagem recebida (d) é deste lead? O telefone une @lid e @c.us. */
+  const isFrom = (d, t) => !d.fromMe && OK.includes(d.kind) && keysOf(d.chatId, d.phone).some((k) => keysOf(t.id, t.phone).includes(k));
   const rnd = (a, b) => a + Math.random() * Math.max(0, b - a);
-  // lead com etiqueta (painel) ou que já entrou em QUALQUER funil: a mensagem dele é continuação da conversa, nunca um novo disparo
-  const blocked = (id, phone) => !!((ZF.remote && ZF.remote.tagged(id, phone)) || (cfg.oneShot !== false && enteredOf(id, phone)));
+  // lead com etiqueta (painel), em follow-up ou que já entrou em QUALQUER funil: a mensagem dele é continuação da conversa, nunca um novo disparo
+  const blocked = (id, phone) => !!((ZF.followup && ZF.followup.has(id, phone)) || (ZF.remote && ZF.remote.tagged(id, phone)) || (cfg.oneShot !== false && enteredOf(id, phone)));
 
   /* ---- resposta imediata a "preço?" no começo da conversa, em paralelo ao funil ---- */
   const PRICE = /(^| )(preco|precos|valor|valores|qto|qnto|custa|custo|quanto (custa|e|fica|sai|ta|que|vai|seria))( |$)/; // "quanto tempo" não conta
@@ -192,7 +195,7 @@
     for (const [id, r] of Object.entries(rmk)) {
       const step = cfg.rmk.steps[r.n];
       const tags = (ZF.remote && ZF.remote.tagsOf(id, r.phone)) || [];
-      if (!step || now - r.t > 7 * 86400000 || tags.some(ADVANCE)) { delete rmk[id]; saveRmk(); continue; }
+      if (!step || now - r.t > 7 * 86400000 || tags.some(ADVANCE) || (ZF.followup && ZF.followup.has(id, r.phone))) { delete rmk[id]; saveRmk(); continue; }
       if (now - r.t < step.h * 3600000 || ZF.runner.isBusy(id)) continue;
       r.n++;
       saveRmk();
@@ -213,7 +216,6 @@
     let d = e.data;
     if (e.source === window && d && d.__zf === 'evt' && d.type === 'msg' && !d.fromMe && rmk[d.chatId]) { delete rmk[d.chatId]; saveRmk(); } // lead respondeu: para o remarketing
     if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg') return;
-    const OK = ['chat', '', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard']; // ignora avisos do sistema
     if (!cfg.enabled || d.fromMe || !OK.includes(d.kind)) return;
     if (d.isGroup && cfg.ignoreGroups) return;
     const old = !!(d.t && d.t * 1000 < startedAt - 3000); // chegou enquanto o PC estava desligado
@@ -231,7 +233,7 @@
   });
 
   load();
-  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf, rmkTick, rmkCount: () => (cfg.rmk.enabled ? Object.keys(rmk).length : 0) };
+  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf, keysOf, isFrom, kws, matches: (r, body) => matches(r, norm(body)), rmkTick, rmkCount: () => (cfg.rmk.enabled ? Object.keys(rmk).length : 0) };
 
   /* ---------- Tela de configuração (mínima; usa helpers do painel) ---------- */
   ZF.triggersScreen = function ({ h, funnels, back }) {
