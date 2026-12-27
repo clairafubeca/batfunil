@@ -67,7 +67,7 @@
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg' || d.isGroup || !OK_KIND.includes(d.kind)) return;
-    if (d.fromMe && /^🔔 \*BatZap/.test(d.body || '')) return; // aviso do alerts.js para o dono: não é conversa
+    if (d.fromMe && ZF.alerts && ZF.alerts.isOwner(d)) return; // aviso do alerts.js para o dono: não é conversa
     const old = d.t && d.t * 1000 < startedAt - 3000; // chegou com o PC desligado: guarda com a hora verdadeira
     const ev = { t: old ? d.t * 1000 : Date.now(), k: 'msg', mid: d.mid, me: d.fromMe ? 1 : undefined, chatId: d.chatId, name: d.given || '', phone: d.phone || '', body: (d.body || '').slice(0, 4096), kind: d.kind };
     if (!d.fromMe && AUD_KINDS.includes(d.kind) && d.mid && cfg.enabled) {
