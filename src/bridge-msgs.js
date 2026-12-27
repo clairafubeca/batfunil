@@ -109,7 +109,7 @@
         const id = m.id || {};
         const remote = (id.remote && (id.remote._serialized || String(id.remote))) || '';
         const mid = id._serialized || String(id);
-        let given = m.notifyName || '';
+        let given = id.fromMe ? '' : m.notifyName || ''; // nas minhas mensagens, notifyName é o MEU nome
         try {
           const c = WPP.contact.get(remote);
           given = (c && (c.name || c.pushname || c.shortName)) || given;
@@ -117,7 +117,7 @@
         const kind = m.type || '';
         const isGroup = !!m.isGroupMsg || /@g\.us$/.test(remote) || /status@broadcast/.test(remote);
         const fromMe = !!id.fromMe;
-        const phone = fromMe || isGroup ? '' : await phoneOf(remote);
+        const phone = isGroup ? '' : await phoneOf(remote);
         post({
           chatId: remote, fromMe, isGroup, kind, mid, phone, given,
           // em mídia, "body" é a miniatura em base64: só o texto de verdade (ou a legenda) interessa

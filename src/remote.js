@@ -6,16 +6,19 @@
   const startedAt = Date.now();
   const OK_KIND = ['chat', '', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard'];
   let cfg = { url: '', key: '', enabled: false, idleMs: 30000, activeMs: 3000 };
-  let queue = [];
+  let queue = [], sending = []; // sending: lote a caminho do servidor
   let phone = false;
   let status = { ok: 0, err: '' };
   let timer = null;
 
+  // a fila fica gravada até o servidor confirmar: um F5 ou o servidor fora do ar não perde mensagens
+  const saveQueue = () => chrome.storage.local.set({ zf_queue: sending.concat(queue) }).catch(() => {});
   const note = (ev) => {
     if (!cfg.enabled) return;
     queue.push(Object.assign({ t: Date.now() }, ev));
-    if (queue.length > 200) queue.shift();
-    if (ev.k === 'msg' || ev.k === 'sent' || ev.k === 'tag') flushSoon(); // mensagem do lead e confirmações vão na hora, sem esperar o próximo ciclo
+    if (queue.length > 2000) queue.shift();
+    saveQueue();
+    if ((ev.k === 'msg' && !ev.me) || ev.k === 'sent' || ev.k === 'tag') flushSoon(); // mensagem do lead e confirmações vão na hora, sem esperar o próximo ciclo
   };
   let busy = false, again = false, flushT = null;
   const flushSoon = () => { clearTimeout(flushT); flushT = setTimeout(() => tick(), 300); };
@@ -63,10 +66,11 @@
   };
   window.addEventListener('message', (e) => {
     const d = e.data;
-    if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg' || d.fromMe || d.isGroup) return;
-    if (!OK_KIND.includes(d.kind) || (d.t && d.t * 1000 < startedAt - 3000)) return; // ignora histórico sincronizado
-    const ev = { t: Date.now(), k: 'msg', chatId: d.chatId, name: d.given || '', phone: d.phone || '', body: (d.body || '').slice(0, 300), kind: d.kind };
-    if (AUD_KINDS.includes(d.kind) && d.mid && cfg.enabled) {
+    if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg' || d.isGroup || !OK_KIND.includes(d.kind)) return;
+    if (d.fromMe && /^🔔 \*BatZap/.test(d.body || '')) return; // aviso do alerts.js para o dono: não é conversa
+    const old = d.t && d.t * 1000 < startedAt - 3000; // chegou com o PC desligado: guarda com a hora verdadeira
+    const ev = { t: old ? d.t * 1000 : Date.now(), k: 'msg', mid: d.mid, me: d.fromMe ? 1 : undefined, chatId: d.chatId, name: d.given || '', phone: d.phone || '', body: (d.body || '').slice(0, 4096), kind: d.kind };
+    if (!d.fromMe && AUD_KINDS.includes(d.kind) && d.mid && cfg.enabled) {
       // áudio: espera o download e a conversão (alguns segundos) para publicar a mensagem já com o player
       pendingAud.set(d.mid, { ev, timer: setTimeout(() => flushAud(d.mid, { err: 'demorou demais para baixar', bad: 1 }), 60000) });
       return;
@@ -193,16 +197,20 @@
     clearTimeout(timer);
     try {
       if (cfg.enabled && cfg.url && cfg.key) {
-        const events = queue.splice(0, queue.length);
+        const events = (sending = queue.splice(0, 200));
         try {
           const res = await chrome.runtime.sendMessage({ type: 'zf:sync', url: cfg.url, key: cfg.key, body: { events, state: await stateNow() } });
           if (!res || !res.ok) throw new Error((res && res.error) || 'Sem resposta da extensão');
           status = { ok: Date.now(), err: '' };
+          sending = [];
+          saveQueue();
+          if (queue.length) again = true; // fila maior que um lote
           phone = !!res.data.phone;
           if (Array.isArray(res.data.tags)) setTags(res.data.tags);
           for (const c of res.data.commands || []) await exec(c);
         } catch (e) {
-          queue = events.concat(queue).slice(-200); // não perde os eventos: tenta de novo
+          if (sending.length) queue = events.concat(queue).slice(-2000); // não perde os eventos: tenta de novo
+          sending = [];
           status.err = e.message;
         }
       }
@@ -215,8 +223,9 @@
   // despertador do service worker (não sofre com o "congelamento" de abas em segundo plano)
   chrome.runtime.onMessage.addListener((m) => { if (m && m.type === 'zf:tick') tick(); });
 
-  chrome.storage.local.get(K).then((r) => {
+  chrome.storage.local.get([K, 'zf_queue']).then((r) => {
     cfg = Object.assign(cfg, r[K] || {});
+    queue = (r.zf_queue || []).concat(queue);
     tick();
   });
 
@@ -239,7 +248,7 @@
       h(
         'div',
         { class: 'scroll' },
-        h('div', { class: 'group' }, h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Controle pelo celular'), h('small', {}, 'Envia as mensagens recebidas ao seu servidor e recebe comandos.')), sw)),
+        h('div', { class: 'group' }, h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Controle pelo celular'), h('small', {}, 'Envia as conversas ao seu servidor, onde ficam salvas, e recebe comandos.')), sw)),
         h('div', { class: 'gtitle' }, 'Servidor'),
         h('div', { class: 'group' }, field('url', 'Endereço (URL)', 'https://seu-projeto.vercel.app'), keyField),
         h('div', { class: 'group', style: 'margin-top:12px' },
