@@ -86,7 +86,7 @@
 
   async function runStep(job, step) {
     const t = job.target;
-    if (ZF.vars && /\{\s*c[oô]njuge/i.test(step.text || '') && !t.test) await ZF.vars.scan(t.id, t.phone).catch(() => {}); // última chance de achar o nome na conversa
+    if (ZF.vars && /\{\s*c[oô]njuge/i.test(step.text || '') && !t.test) await ZF.vars.scan(t.id, t.phone, { given: t.given }).catch(() => {}); // última chance de achar o nome na conversa
     const text = step.type === 'text' || step.type === 'image' || step.type === 'video' ? fill(step.text, t) : '';
     if (step.type === 'text' && !text) throw new Error('A mensagem ficou vazia para este contato');
     const media = step.type !== 'text' ? await ZF.store.getMedia(step.media.id) : null;

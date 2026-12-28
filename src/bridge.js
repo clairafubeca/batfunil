@@ -101,7 +101,10 @@
     /** Mensagens do lead nesta conversa, da mais antiga para a mais nova: [{ t, body }] (body vazio em mídia sem legenda). */
     async leadMsgs({ chatId, all }) {
       need();
-      const ms = (await WPP.chat.getMessages(chatId, { count: all ? -1 : 60 })) || []; // all: tudo o que o WhatsApp Web já baixou neste PC
+      // all: tudo o que o WhatsApp Web já baixou neste PC. Junta as que estão na tela: valem mesmo se a busca no histórico falhar
+      const shown = safe(() => WPP.chat.get(chatId).msgs.getModelsArray(), []) || [];
+      const found = await WPP.chat.getMessages(chatId, { count: all ? -1 : 60 }).catch(() => WPP.chat.getMessages(chatId, { count: 60 })).catch((e) => { if (!shown.length) throw e; return []; });
+      const ms = [...new Map([...(found || []), ...shown].filter((x) => x && x.id).map((x) => [String(x.id._serialized || x.id), x])).values()];
       return ms.filter((x) => x.id && !x.id.fromMe && KINDS.includes(x.type)).sort((a, b) => a.t - b.t).map((x) => ({ t: Number(x.t) || 0, body: String((x.type === 'chat' ? x.body : x.caption) || '') }));
     },
 

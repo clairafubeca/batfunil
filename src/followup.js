@@ -86,7 +86,7 @@
       const f = step.funnelId && (st.zf_funnels || []).find((x) => x.id === step.funnelId);
       const bad = step.funnelId && (f ? ZF.runner.validate(f) : 'O funil desta mensagem foi excluído');
       if (bad) throw new Error(bad);
-      if (!f && ZF.vars && /\{\s*c[oô]njuge/i.test(step.text)) await ZF.vars.scan(l.id, l.phone).catch(() => {});
+      if (!f && ZF.vars && /\{\s*c[oô]njuge/i.test(step.text)) await ZF.vars.scan(l.id, l.phone, { given: l.given }).catch(() => {});
       const text = f ? '' : ZF.runner.fill(step.text, target);
       if (!f && !text) throw new Error('A mensagem ficou vazia para este contato');
       Object.assign(l, { st: 'on', since: Date.now(), at: null, sent: true, err: '' });

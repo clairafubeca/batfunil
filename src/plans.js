@@ -109,11 +109,16 @@
     setTimeout(() => db.filter((p) => ['on', 'error'].includes(p.st)).forEach((p) => publish(p.chatId, p.phone)), 5000); // depois que a conexão com o painel carregar
   });
 
-  /* ---------- comandos do painel ({ id, t, op: save|del|var, ... }) ---------- */
+  /* ---------- comandos do painel ({ id, t, op: save|del|var|scan, ... }) ---------- */
   /** Erro de rede é lançado (o servidor entrega o comando de novo); qualquer outro problema aparece no follow-up. */
   async function apply(c, getFile) {
     if (!ready) throw new Error('carregando');
     if (c.op === 'var') return void ZF.vars.set(c.chatId, c.phone, c.v, true);
+    if (c.op === 'scan') { // o painel abriu a tela de um lead sem nome guardado
+      if (!ZF.ctx.ready) throw new Error('WhatsApp carregando');
+      await ZF.vars.scan(c.chatId, c.phone, { given: c.name }).catch((e) => { ZF.diag.conjuge = e.message; });
+      return void publish(c.chatId, c.phone);
+    }
     if (c.op === 'del') { remove(c.planId); return void publish(c.chatId, c.phone); }
     const old = db.find((x) => x.id === c.plan.id);
     if (old && (old.cmd === c.id || ['sending', 'done'].includes(old.st))) return void publish(c.chatId, c.phone);
@@ -179,7 +184,7 @@
             h('div', { class: 'gtitle' }, 'Dados do lead'),
             h('div', { class: 'group' }, h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Cônjuge'), h('small', {}, 'Vira {conjuge} nas mensagens (só o primeiro nome).')), name),
               h('button', { class: 'row srow tap', onclick: async () => {
-                try { const old = ZF.vars.get(c.id, c.phone), v = await ZF.vars.scan(c.id, c.phone, true); toast(!v || v === old ? 'Não achei outro nome nas mensagens' : 'Encontrei: ' + v, v ? undefined : 'err'); } catch (e) { toast(e.message, 'err'); }
+                try { const old = ZF.vars.get(c.id, c.phone), v = await ZF.vars.scan(c.id, c.phone, { force: true, given: c.given }); toast(v && v !== old ? 'Encontrei: ' + v : `Não achei outro nome (${ZF.diag.conjuge})`, v ? undefined : 'err'); } catch (e) { toast(e.message, 'err'); }
               } }, 'Procurar o nome na conversa'))]
           : h('div', { class: 'hint', style: 'padding:0 4px 12px' }, c && !c.isGroup ? 'Aguarde o WhatsApp conectar para programar.' : 'Abra a conversa de um lead para programar um follow-up.'),
         list('Outros leads', others, true));
@@ -187,7 +192,7 @@
       el.replaceChildren(h('div', { class: 'bar' }, h('button', { class: 'tbtn', onclick: back }, ic('chevL'), 'Funis'), h('span', { class: 'sp' }), h('button', { class: 'ibtn', title: 'Fechar', 'aria-label': 'Fechar painel', onclick: close }, ic('x'))),
         h('div', { class: 'ltitle' }, 'Follow-up'), h('div', { class: 'sub' }, ok ? c.title || 'Conversa aberta' : 'Nenhuma conversa aberta'), body);
       body.scrollTop = top;
-      if (ok) ZF.vars.scan(c.id, c.phone).catch(() => {}); // conversa de antes da atualização: procura o nome ao abrir
+      if (ok) ZF.vars.scan(c.id, c.phone, { given: c.given }).catch((e) => { ZF.diag.conjuge = e.message; }); // conversa de antes da atualização: procura o nome ao abrir
     }
     draw();
     const typing = () => { const a = el.getRootNode().activeElement; return !!a && el.contains(a) && a.tagName === 'INPUT'; };
