@@ -24,6 +24,7 @@ const C = [
   ['Ana Reis\nPedro Lima\n01/05/1990', 'Pedro Lima'],
   ['o meu marido chama-se Rui', 'Rui'],
   [['João Reis', '01/05/1990', 'o nome dela é Ana Lima'], 'Ana Lima'],
+  [['Oi', 'a consulta foi 10/02/2024', 'certo', 'ok', 'sim', 'Ana Reis 01/05/1990', 'Rui Lima', 'obrigada', 'o', 'nome dele é Tiago, meu filho'], 'Rui Lima'], // conversa longa: vale o trecho da data de nascimento
   // não pode inventar nome
   [['Ana', 'Ana Reis 01/05/1990'], ''], [['Ana Reis 01/05/1990', 'Ana'], ''], [['Ana', 'Ana Reis 01/05/1990', 'Rui'], 'Rui'],
   ['O nome dela é Patrícia, trabalha na farmácia', ''],

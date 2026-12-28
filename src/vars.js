@@ -62,20 +62,22 @@
    *  Regra: o nome com rótulo ("marido: X"); sem rótulo, o último de dois nomes diferentes junto da data de nascimento. */
   function parse(msgs) {
     const list = msgs.map((m) => ({ t: m.t, dated: hasDate(m.body || ''), names: namesIn(m.body || '') }));
-    for (const m of [...list].reverse()) { const h = m.names.filter((n) => n.him).pop(); if (h) return h.v; }
-    const a = list.findIndex((m) => m.dated);
-    if (a < 0) return '';
-    let b = a;
-    while (b + 1 < list.length && list.slice(b + 1, b + 4).some((m) => m.dated)) b++; // datas em mensagens separadas
-    const near = (m) => Math.abs(m.t - list[a].t) < 1800 || Math.abs(m.t - list[b].t) < 1800;
-    const core = list.slice(a, b + 1).flatMap((m) => m.names);
-    let all = core;
+    const labeled = (l) => l.flatMap((m) => m.names).filter((n) => n.him).pop();
     const people = (l) => new Set(l.map((n) => norm(n.v.split(' ')[0]))).size; // "Ana" e "Ana Reis" são a mesma pessoa
-    if (people(core) < 2) { // nome, data e cônjuge em mensagens separadas
-      const after = list.slice(b + 1, b + 4).filter(near).map((m) => m.names[0]).find(Boolean);
-      all = [...list.slice(Math.max(0, a - 3), a).filter(near).flatMap((m) => m.names), ...core, ...(after ? [after] : [])];
+    for (let a = 0; a < list.length; a++) { // cada trecho com data, do começo da conversa em diante: uma data qualquer não encerra a busca
+      if (!list[a].dated) continue;
+      let b = a;
+      while (b + 1 < list.length && list.slice(b + 1, b + 4).some((m) => m.dated)) b++; // datas em mensagens separadas
+      const near = (m) => Math.abs(m.t - list[a].t) < 1800 || Math.abs(m.t - list[b].t) < 1800;
+      const before = list.slice(Math.max(0, a - 3), a).filter(near), core = list.slice(a, b + 1), after = list.slice(b + 1, b + 4).filter(near);
+      const him = labeled([...before, ...core, ...after]);
+      if (him) return him.v;
+      let all = core.flatMap((m) => m.names);
+      if (people(all) < 2) all = [...before.flatMap((m) => m.names), ...all, ...after.map((m) => m.names[0]).filter(Boolean).slice(0, 1)]; // nome, data e cônjuge em mensagens separadas
+      if (people(all) > 1) return all[all.length - 1].v;
+      a = b;
     }
-    return people(all) > 1 ? all[all.length - 1].v : '';
+    return (labeled(list) || { v: '' }).v;
   }
 
   /* ---------- guardar e usar ---------- */
@@ -86,11 +88,11 @@
     chrome.storage.local.set({ [K]: db }).catch((e) => console.warn('[BatZap] chave não salva', e));
     subs.forEach((f) => f(id, phone));
   }
-  /** Procura na conversa. Não troca um nome já guardado, a menos que force. */
-  async function scan(id, phone, force) {
+  /** Procura na conversa inteira (recent: só nas últimas mensagens). Não troca um nome já guardado, a menos que force. */
+  async function scan(id, phone, force, recent) {
     await ready;
     if (!id || (!force && rec(id, phone))) return get(id, phone);
-    const v = parse(await ZF.bridge.call('leadMsgs', { chatId: id }));
+    const v = parse(await ZF.bridge.call('leadMsgs', { chatId: id, all: !recent }, { timeout: 45000 }));
     if (v && (force || !rec(id, phone))) set(id, phone, v);
     return v || get(id, phone);
   }
@@ -100,7 +102,7 @@
     const d = e.data;
     if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg' || d.fromMe || d.isGroup || !d.body || rec(d.chatId, d.phone)) return;
     clearTimeout(timers.get(d.chatId)); // o lead costuma mandar em várias mensagens: lê 5 s depois da última
-    timers.set(d.chatId, setTimeout(() => { timers.delete(d.chatId); scan(d.chatId, d.phone).catch(() => {}); }, 5000));
+    timers.set(d.chatId, setTimeout(() => { timers.delete(d.chatId); scan(d.chatId, d.phone, false, true).catch(() => {}); }, 5000));
   });
 
   ZF.vars = {
