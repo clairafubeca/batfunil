@@ -689,7 +689,7 @@
             h('button', { class: 'ibtn sm', title: 'Remover', 'aria-label': `Remover follow-up ${i + 1}`, onclick: () => { if (S.rec && S.rec.stepId === x.id) cancelRec(); s.nudges.splice(i, 1); touch(); renderSteps(); } }, ic('trash'))),
           bodyOf(x))),
         h('button', { class: 'tbtn', onclick: add }, ic('plus'), 'Follow-up'),
-        h('div', { class: 'nh' }, s.nudges.length ? 'Cada tempo conta a partir da mensagem anterior. Para assim que ele responder.' : 'Só espera a resposta, sem mandar nada.'));
+        h('div', { class: 'nh' }, s.nudges.length ? 'Cada tempo conta a partir da mensagem anterior. Para assim que ele responder. Os de 1 hora ou mais só saem no horário definido em Follow-ups → Etapas.' : 'Só espera a resposta, sem mandar nada.'));
     }
 
     function gapRow(s) {

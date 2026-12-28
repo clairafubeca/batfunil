@@ -25,6 +25,7 @@ const C = [
   ['o meu marido chama-se Rui', 'Rui'],
   [['João Reis', '01/05/1990', 'o nome dela é Ana Lima'], 'Ana Lima'],
   // não pode inventar nome
+  [['Ana', 'Ana Reis 01/05/1990'], ''], [['Ana Reis 01/05/1990', 'Ana'], ''], [['Ana', 'Ana Reis 01/05/1990', 'Rui'], 'Rui'],
   ['O nome dela é Patrícia, trabalha na farmácia', ''],
   ['Maria Silva\n12/03/1980', ''], [['Maria Silva 12/03/1980', 'Ok obrigada', 'Bom dia'], ''], ['nasci em 14/03/1968', ''],
   ['O meu é 19.08.1968 o dele não sei ao certo, só sei que é escorpião', ''], ['Sandra Pinto 12-09-88\nDele so sei o primeiro nome e que faz anos em junho', ''],

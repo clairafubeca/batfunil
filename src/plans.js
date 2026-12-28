@@ -26,7 +26,8 @@
   async function put(p) {
     if (!ready) throw new Error('Follow-ups ainda carregando');
     const msgs = await ZF.bridge.call('leadMsgs', { chatId: p.chatId }).catch(() => []);
-    p.seen = Math.max(0, ...msgs.map((m) => m.t).filter((t) => t * 1000 <= p.made + 60000));
+    const before = msgs.map((m) => m.t).filter((t) => t * 1000 <= p.made + 60000);
+    p.seen = before.length ? Math.max(...before) : Math.floor(p.made / 1000); // WhatsApp ainda carregando: sem isto, uma mensagem antiga contaria como resposta
     const i = db.findIndex((x) => x.id === p.id);
     if (i >= 0 && ['sending', 'done'].includes(db[i].st)) throw new Error('Este follow-up já foi enviado');
     if (ZF.followup.optout(p.chatId, p.phone)) throw new Error('Este contato está em “não contactar”');

@@ -70,11 +70,12 @@
     const near = (m) => Math.abs(m.t - list[a].t) < 1800 || Math.abs(m.t - list[b].t) < 1800;
     const core = list.slice(a, b + 1).flatMap((m) => m.names);
     let all = core;
-    if (new Set(core.map((n) => n.v)).size < 2) { // nome, data e cônjuge em mensagens separadas
+    const people = (l) => new Set(l.map((n) => norm(n.v.split(' ')[0]))).size; // "Ana" e "Ana Reis" são a mesma pessoa
+    if (people(core) < 2) { // nome, data e cônjuge em mensagens separadas
       const after = list.slice(b + 1, b + 4).filter(near).map((m) => m.names[0]).find(Boolean);
       all = [...list.slice(Math.max(0, a - 3), a).filter(near).flatMap((m) => m.names), ...core, ...(after ? [after] : [])];
     }
-    return new Set(all.map((n) => n.v)).size > 1 ? all[all.length - 1].v : '';
+    return people(all) > 1 ? all[all.length - 1].v : '';
   }
 
   /* ---------- guardar e usar ---------- */

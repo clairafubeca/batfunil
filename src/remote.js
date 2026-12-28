@@ -192,8 +192,8 @@
 
   /* ---- follow-ups programados no painel: o servidor repete o comando até a confirmação (acks) ---- */
   let done = []; // [{ id, files: arquivos que o servidor já pode apagar }]
-  const taken = new Set();
-  let planChain = Promise.resolve();
+  const applied = new Set();
+  let applying = false;
   /** Baixa o arquivo em pedaços. null = expirou no servidor; falha de rede lança erro. */
   async function getFile(up) {
     const parts = [];
@@ -205,21 +205,24 @@
     }
     return new Blob(parts, { type: up.mime });
   }
-  function runPlans(list) {
+  /** Um lote por vez e fora do ciclo: um vídeo grande não segura as mensagens. O que não couber agora vem de novo no próximo. */
+  async function runPlans(list) {
+    if (!ZF.plans || applying) return;
+    applying = true;
+    const stuck = new Set(); // leads com um comando que falhou: os seguintes esperam, para excluir nunca passar na frente de criar
     for (const c of list) {
-      if (!ZF.plans || taken.has(c.id)) continue;
-      taken.add(c.id);
-      planChain = planChain.then(async () => { // em fila e fora do ciclo: um vídeo grande não segura as mensagens
-        try {
-          await ZF.plans.apply(c, getFile);
-          done.push({ id: c.id, files: c.op === 'save' ? c.plan.steps.filter((s) => s.up).map((s) => ({ id: s.up.id, n: s.up.n })) : [] });
-          flushSoon();
-        } catch (e) {
-          taken.delete(c.id); // volta no próximo ciclo
-          console.warn('[BatZap] follow-up do painel não aplicado', e);
-        }
-      });
+      if (applied.has(c.id) || stuck.has(c.chatId)) continue;
+      try {
+        await ZF.plans.apply(c, getFile);
+        applied.add(c.id);
+        done.push({ id: c.id, files: c.op === 'save' ? c.plan.steps.filter((s) => s.up).map((s) => ({ id: s.up.id, n: s.up.n })) : [] });
+        flushSoon();
+      } catch (e) {
+        stuck.add(c.chatId);
+        console.warn('[BatZap] follow-up do painel não aplicado', e);
+      }
     }
+    applying = false;
   }
 
   /* ---- ciclo de sincronização ---- */

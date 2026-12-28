@@ -47,6 +47,10 @@ const cases = {
     const z = await boot(); await z.put({ stopOnReply: false }); z.box.now += 60000; z.msg('oi'); await z.after(1); assert.equal(z.sent.length, 1, 'opção desligada: envia');
     const k = await boot(); await k.put({ stopOnReply: false }); k.msg('Parar'); await k.after(1); assert.equal(k.st(), 'optout'); assert.equal(k.sent.length, 0);
   },
+  async programadoComWhatsAppCarregando() {
+    const x = await boot(); x.box.msgs.push({ t: NOW / 1000 - 86400, body: 'mensagem antiga' }); x.box.down = true; await x.put(); x.box.down = false; await x.after(1); assert.equal(x.sent.length, 1, 'mensagem antiga não conta como resposta');
+    const y = await boot(); y.box.down = true; await y.put(); y.box.down = false; y.box.msgs.push({ t: NOW / 1000 + 60, body: 'nova' }); await y.after(1); assert.equal(y.st(), 'replied');
+  },
   async bloqueiaGatilho() { const x = await boot(); await x.put(); assert(x.w.ZF.followup.has('9@lid', LEAD.phone)); },
   async durFunilEsperando() {
     const x = await boot(); await x.put(); x.w.ZF.runner.start({ id: 'f', name: 'F', steps: [{ type: 'text', text: 'A', wait: 'any', nudges: [] }, { type: 'text', text: 'B' }] }, { id: LEAD.chatId, phone: LEAD.phone }, {});
