@@ -61,6 +61,7 @@
   const sendFile = (chatId, fileOrData, opts, label, ms = 90000) =>
     withTimeout(WPP.chat.sendFileMessage(chatId, fileOrData, Object.assign({ createChat: true, waitForAck: true }, opts)), ms, 'Tempo esgotado ao enviar ' + label);
 
+  const KINDS = ['chat', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard']; // mensagens de verdade, sem avisos do sistema
   const handlers = {
     // Estado geral + conversa ativa (chamado a cada ~700 ms pela UI)
     async poll() {
@@ -93,8 +94,15 @@
     async lastMsg({ chatId }) {
       need();
       const ms = (await WPP.chat.getMessages(chatId, { count: 10 })) || [];
-      const m = ms.filter((x) => ['chat', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard'].includes(x.type)).sort((a, b) => b.t - a.t)[0];
+      const m = ms.filter((x) => KINDS.includes(x.type)).sort((a, b) => b.t - a.t)[0];
       return m ? { mine: !!(m.id && m.id.fromMe), t: Number(m.t) || 0, body: m.type === 'chat' ? String(m.body || '') : '' } : null;
+    },
+
+    /** Mensagens do lead nesta conversa, da mais antiga para a mais nova: [{ t, body }] (body vazio em mídia sem legenda). */
+    async leadMsgs({ chatId }) {
+      need();
+      const ms = (await WPP.chat.getMessages(chatId, { count: 60 })) || []; // shortcut: olha só as 60 últimas; aumentar se o nome costumar vir antes disso
+      return ms.filter((x) => x.id && !x.id.fromMe && KINDS.includes(x.type)).sort((a, b) => a.t - b.t).map((x) => ({ t: Number(x.t) || 0, body: String((x.type === 'chat' ? x.body : x.caption) || '') }));
     },
 
     async phone({ chatId }) {

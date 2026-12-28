@@ -18,7 +18,7 @@
     queue.push(Object.assign({ t: Date.now() }, ev));
     if (queue.length > 2000) queue.shift();
     saveQueue();
-    if ((ev.k === 'msg' && !ev.me) || ev.k === 'sent' || ev.k === 'tag') flushSoon(); // mensagem do lead e confirmações vão na hora, sem esperar o próximo ciclo
+    if ((ev.k === 'msg' && !ev.me) || ev.k === 'sent' || ev.k === 'tag' || ev.k === 'fu') flushSoon(); // mensagem do lead e confirmações vão na hora, sem esperar o próximo ciclo
   };
   let busy = false, again = false, flushT = null;
   const flushSoon = () => { clearTimeout(flushT); flushT = setTimeout(() => tick(), 300); };
@@ -112,7 +112,7 @@
         runRefs.delete(j.id);
         note({ k: 'sent', ref, chatId: j.target.id, bad: j.state !== 'done' }); // confirma ao celular
       }
-      if (['done', 'error', 'stopped'].includes(j.state) && j.done > 0 && !j.target.test && !j.target.isGroup) {
+      if (['done', 'error', 'stopped'].includes(j.state) && j.done > 0 && !j.target.test && !j.target.isGroup && !j.target.plan) {
         tag(j.target); // etiqueta automática pós-funil
       }
       if (j.state === 'done') note({ k: 'job', title: `${j.funnelName} enviado`, detail: who, chatId: j.target.id, funnel: j.target.test || j.target.isGroup || j.target.rmk ? undefined : j.funnelName });
@@ -190,6 +190,38 @@
     if (c.type === 'send') sendChain = sendChain.then(() => sendText(c));
   }
 
+  /* ---- follow-ups programados no painel: o servidor repete o comando até a confirmação (acks) ---- */
+  let done = []; // [{ id, files: arquivos que o servidor já pode apagar }]
+  const taken = new Set();
+  let planChain = Promise.resolve();
+  /** Baixa o arquivo em pedaços. null = expirou no servidor; falha de rede lança erro. */
+  async function getFile(up) {
+    const parts = [];
+    for (let i = 0; i < up.n; i++) {
+      const r = await chrome.runtime.sendMessage({ type: 'zf:file', url: cfg.url, key: cfg.key, id: up.id, i });
+      if (r && r.status === 404) return null;
+      if (!r || !r.ok) throw new Error((r && r.error) || 'falha ao baixar o arquivo');
+      parts.push(Uint8Array.from(atob(r.data.b64), (x) => x.charCodeAt(0)));
+    }
+    return new Blob(parts, { type: up.mime });
+  }
+  function runPlans(list) {
+    for (const c of list) {
+      if (!ZF.plans || taken.has(c.id)) continue;
+      taken.add(c.id);
+      planChain = planChain.then(async () => { // em fila e fora do ciclo: um vídeo grande não segura as mensagens
+        try {
+          await ZF.plans.apply(c, getFile);
+          done.push({ id: c.id, files: c.op === 'save' ? c.plan.steps.filter((s) => s.up).map((s) => ({ id: s.up.id, n: s.up.n })) : [] });
+          flushSoon();
+        } catch (e) {
+          taken.delete(c.id); // volta no próximo ciclo
+          console.warn('[BatZap] follow-up do painel não aplicado', e);
+        }
+      });
+    }
+  }
+
   /* ---- ciclo de sincronização ---- */
   async function tick() {
     if (busy) { again = true; return; } // já sincronizando: repete logo em seguida, sem pedidos sobrepostos
@@ -197,17 +229,19 @@
     clearTimeout(timer);
     try {
       if (cfg.enabled && cfg.url && cfg.key) {
-        const events = (sending = queue.splice(0, 200));
+        const events = (sending = queue.splice(0, 200)), acks = done.slice();
         try {
-          const res = await chrome.runtime.sendMessage({ type: 'zf:sync', url: cfg.url, key: cfg.key, body: { events, state: await stateNow() } });
+          const res = await chrome.runtime.sendMessage({ type: 'zf:sync', url: cfg.url, key: cfg.key, body: { events, acks, state: await stateNow() } });
           if (!res || !res.ok) throw new Error((res && res.error) || 'Sem resposta da extensão');
           status = { ok: Date.now(), err: '' };
           sending = [];
+          done = done.filter((a) => !acks.includes(a));
           saveQueue();
           if (queue.length) again = true; // fila maior que um lote
           phone = !!res.data.phone;
           if (Array.isArray(res.data.tags)) setTags(res.data.tags);
           for (const c of res.data.commands || []) await exec(c);
+          runPlans(res.data.fu || []);
         } catch (e) {
           if (sending.length) queue = events.concat(queue).slice(-2000); // não perde os eventos: tenta de novo
           sending = [];

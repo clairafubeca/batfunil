@@ -3,7 +3,7 @@
   'use strict';
   const ZF = (self.ZF = self.ZF || {});
   const K = 'zf_followup';
-  const UNIT = { m: 60000, h: 3600000, d: 86400000 };
+  const { UNIT } = ZF.runner;
   const SLACK = 60000; // folga entre o relógio do PC e o do WhatsApp
   const KINDS = ['chat', '', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard'];
   /* stages: [{ id, name, color, auto, then: id da próxima etapa, steps: [{ id, n, u: m|h|d, text, funnelId }] }]
@@ -55,6 +55,7 @@
     if (hasNumber(l)) return;
     try { const p = await ZF.bridge.call('phone', { chatId: l.id }); if (p) { l.phone = p; changed(); } } catch (_) {}
   }
+  const inHours = (l) => { const hr = ZF.runner.hourFor(l); return hr >= db.from && hr < db.to; };
   const canAuto = (l) => { const s = stageOf(l); return !!s && s.auto && s.id !== editing() && db.leads.includes(l) && isDue(l); };
 
   /** Confere a conversa antes de enviar: um evento pode ter se perdido com o PC desligado. '' = pode enviar. */
@@ -85,6 +86,7 @@
       const f = step.funnelId && (st.zf_funnels || []).find((x) => x.id === step.funnelId);
       const bad = step.funnelId && (f ? ZF.runner.validate(f) : 'O funil desta mensagem foi excluído');
       if (bad) throw new Error(bad);
+      if (!f && ZF.vars && /\{\s*c[oô]njuge/i.test(step.text)) await ZF.vars.scan(l.id, l.phone).catch(() => {});
       const text = f ? '' : ZF.runner.fill(step.text, target);
       if (!f && !text) throw new Error('A mensagem ficou vazia para este contato');
       Object.assign(l, { st: 'on', since: Date.now(), at: null, sent: true, err: '' });
@@ -116,8 +118,7 @@
     try {
       for (const l of db.leads.filter(canAuto).sort((a, b) => dueAt(a) - dueAt(b))) {
         await fillPhone(l);
-        const hr = ZF.runner.hourFor(l);
-        if (!hasNumber(l) || hr < db.from || hr >= db.to) continue;
+        if (!hasNumber(l) || !inHours(l)) continue;
         if (!(await send(l, true)) || l.st === 'error') return;
       }
     } finally {
@@ -292,7 +293,7 @@
         }), h('button', { class: 'row addrow', onclick: newStage }, ic('plus'), 'Nova etapa')),
         h('div', { class: 'gtitle' }, 'Horário dos envios automáticos'),
         h('div', { class: 'group' }, hour('from', 'Das (hora)'), hour('to', 'Até (hora)')),
-        h('div', { class: 'hint' }, 'Números +351 seguem a hora de Lisboa; os outros, a deste computador. O WhatsApp Web precisa estar aberto. Sai no máximo 1 mensagem por minuto.'))];
+        h('div', { class: 'hint' }, 'Números +351 seguem a hora de Lisboa; os outros, a deste computador. O WhatsApp Web precisa estar aberto. Sai no máximo 1 mensagem por minuto. Os follow-ups de 1 hora ou mais dentro dos funis também seguem este horário.'))];
     }
 
     function stageView() {
@@ -325,7 +326,7 @@
         return h('div', { class: 'step', style: 'margin-bottom:8px' },
           h('div', { class: 'sh' }, h('div', { class: 'stype' }, `Mensagem ${i + 1}`), menu),
           h('div', { class: 'fwait' }, 'Enviar após', h('input', { class: 'fld', type: 'number', min: 1, value: p.n, 'aria-label': 'Tempo', oninput: (e) => { p.n = Math.max(1, Number(e.target.value) || 1); changed(); } }), h('select', { class: 'fld', 'aria-label': 'Unidade', onchange: (e) => { p.u = e.target.value; changed(); } }, options([['m', 'minutos'], ['h', 'horas'], ['d', 'dias']], p.u))),
-          p.funnelId ? null : [ta, h('div', { class: 'vars' }, h('span', { class: 'lab' }, 'Inserir:'), ['{nome}', '{saudacao}'].map((v) => h('button', { class: 'vchip', onclick: () => insertAtCursor(ta, v) }, v)))],
+          p.funnelId ? null : [ta, h('div', { class: 'vars' }, h('span', { class: 'lab' }, 'Inserir:'), ZF.vars.LIST.map(([v, ins, tip]) => h('button', { class: 'vchip', title: tip, onclick: () => insertAtCursor(ta, ins) }, v)))],
           h('div', { class: 'fwait', style: 'margin:8px 0 0' }, 'Conteúdo', h('select', { class: 'fld', 'aria-label': 'Conteúdo', onchange: (e) => { p.funnelId = e.target.value; changed(); draw(); } }, options([['', 'Texto'], ...funnels.map((f) => [f.id, 'Funil: ' + f.name]), ...(p.funnelId && !funnels.some((f) => f.id === p.funnelId) ? [[p.funnelId, 'Funil excluído']] : [])], p.funnelId))));
       };
       function removeStep(stage, i) {
@@ -375,5 +376,5 @@
     return el;
   };
 
-  ZF.followup = { has: (id, phone) => !!find(id, phone), add, move, resume, send, tick, dueAt, summary, onChange: (f) => subs.add(f), get db() { return db; } };
+  ZF.followup = { has: (id, phone) => !!find(id, phone) || !!(ZF.plans && ZF.plans.has(id, phone)), optout: (id, phone) => (find(id, phone) || {}).st === 'optout', inHours, stopOf, add, move, resume, send, tick, dueAt, summary, onChange: (f) => subs.add(f), get db() { return db; } };
 })();

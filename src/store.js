@@ -29,6 +29,17 @@
     return out;
   }
 
+  /** Ids de todos os arquivos citados num objeto: etapas, follow-ups dentro delas, programados e envios em espera. */
+  const mediaIds = (o, out = new Set()) => {
+    if (o && typeof o === 'object') {
+      if (o.media && o.media.id) out.add(o.media.id);
+      Object.values(o).forEach((v) => mediaIds(v, out));
+    }
+    return out;
+  };
+  const EXTRA = ['zf_triggers', 'zf_remote', 'zf_followup', 'zf_plans', 'zf_vars']; // gatilhos, conexão com o celular, follow-ups e chaves dos leads também entram no backup
+  const fresh = new Set(); // arquivos desta sessão: podem estar num rascunho ainda não salvo
+
   const store = {
     uid,
     COLORS,
@@ -47,6 +58,7 @@
     saveSettings: (s) => chrome.storage.local.set({ [K_SETTINGS]: s }),
 
     async putMedia(id, blob) {
+      fresh.add(MEDIA + id);
       await chrome.storage.local.set({ [MEDIA + id]: { d: await blobToDataURL(blob), t: blob.type } });
     },
     async getMedia(id) {
@@ -60,23 +72,19 @@
 
     /** Remove mídias que nenhum funil usa mais. */
     async gc(funnels) {
-      const used = new Set();
-      funnels.forEach((f) => f.steps.forEach((s) => s.media && used.add(MEDIA + s.media.id)));
       const all = await chrome.storage.local.get(null);
-      (all.zf_waiting || []).forEach((j) => j.steps.forEach((s) => s.media && used.add(MEDIA + s.media.id))); // funis esperando resposta ainda vão enviar
-      const stale = Object.keys(all).filter((k) => k.startsWith(MEDIA) && !used.has(k));
+      const used = mediaIds([funnels, all.zf_waiting, all.zf_plans]); // envios em espera e programados ainda vão usar os deles
+      const stale = Object.keys(all).filter((k) => k.startsWith(MEDIA) && !used.has(k.slice(MEDIA.length)) && !fresh.has(k));
       if (stale.length) await chrome.storage.local.remove(stale);
     },
 
     async exportAll(funnels) {
       const media = {};
-      for (const f of funnels)
-        for (const s of f.steps)
-          if (s.media) {
-            const r = await chrome.storage.local.get(MEDIA + s.media.id);
-            if (r[MEDIA + s.media.id]) media[s.media.id] = r[MEDIA + s.media.id];
-          }
-      const extra = await chrome.storage.local.get(['zf_triggers', 'zf_remote', 'zf_followup']); // gatilhos, conexão com o celular e follow-ups também entram no backup
+      const extra = await chrome.storage.local.get(EXTRA);
+      for (const id of mediaIds([funnels, extra.zf_plans])) {
+        const r = await chrome.storage.local.get(MEDIA + id);
+        if (r[MEDIA + id]) media[id] = r[MEDIA + id];
+      }
       return JSON.stringify({ app: 'zapfunil', version: 3, exportedAt: new Date().toISOString(), funnels, media, extra });
     },
     async importAll(text) {
@@ -86,13 +94,14 @@
       for (const [id, m] of Object.entries(d.media || {})) toSet[MEDIA + id] = m;
       toSet[K_FUNNELS] = d.funnels;
       store.lastImportHadExtra = false;
-      for (const k of ['zf_triggers', 'zf_remote', 'zf_followup']) if (d.extra && d.extra[k]) { toSet[k] = d.extra[k]; store.lastImportHadExtra = true; }
+      for (const k of EXTRA) if (d.extra && d.extra[k]) { toSet[k] = d.extra[k]; store.lastImportHadExtra = true; }
       if (toSet.zf_followup) {
         const fu = toSet.zf_followup, now = (await chrome.storage.local.get('zf_followup')).zf_followup;
         const out = ((now && now.leads) || []).filter((l) => l.st === 'optout'); // backup antigo não libera quem pediu para sair
         fu.leads = out.concat(fu.leads.filter((l) => !out.some((o) => o.id === l.id || (o.phone && o.phone === l.phone))));
         fu.leads.forEach((l) => { if (l.st === 'on') l.st = 'paused'; }); // nem dispara mensagens sozinho
       }
+      for (const p of toSet.zf_plans || []) if (p.st === 'on' || p.st === 'sending') p.st = 'paused'; // nem os programados
       await chrome.storage.local.set(toSet);
       return d.funnels;
     },

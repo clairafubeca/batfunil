@@ -32,8 +32,10 @@
       ? first.charAt(0).toUpperCase() + first.slice(1).toLowerCase()
       : first;
   }
+  const KEYS = /\{\s*(nome|sauda[cç][aã]o|c[oô]njuge)\s*(?:\|([^{}]*))?\}/gi;
   function fill(text, target) {
-    let t = (text || '').replace(/\{nome\}/gi, firstNameOf(target)).replace(/\{sauda[cç][aã]o\}/gi, greeting(target));
+    const val = { n: firstNameOf, s: greeting, c: (x) => (ZF.vars && x ? ZF.vars.conjuge(x) : '') };
+    let t = (text || '').replace(KEYS, (_, key, alt = '') => val[key[0].toLowerCase()](target) || alt.trim()); // {chave|texto se não houver}
     t = t
       .replace(/[ \t]+([,.!?;:])/g, '$1') // "Oi , tudo" -> "Oi, tudo" quando {nome} fica vazio
       .replace(/[ \t]{2,}/g, ' ')
@@ -41,13 +43,21 @@
     return t.trim();
   }
 
+  const UNIT = { m: 60000, h: 3600000, d: 86400000 };
+  /** Follow-ups enviados enquanto o lead não responde. Funis antigos só têm o "?" com o tempo em minutos. */
+  const nudgesOf = (s) => s.nudges || [{ n: s.nudge || 5, u: 'm', type: 'text', text: '?' }];
+  const NOFILE = { image: 'imagem', video: 'vídeo', audio: 'áudio' };
+  const lacks = (s) => (s.type === 'text' ? !(s.text || '').trim() && 'está sem texto' : !s.media && `(${NOFILE[s.type]}) está sem arquivo`);
+
   function validate(f) {
     if (!f.steps.length) return 'Este funil não tem etapas.';
     for (let i = 0; i < f.steps.length; i++) {
       const s = f.steps[i];
       if (s.wait === 'word' && i < f.steps.length - 1 && !ZF.triggers.kws(s).length) return `Depois da etapa ${i + 1}, escreva a resposta que o cliente precisa dar.`;
       if (s.type === 'text' && !(s.text || '').trim()) return `A etapa ${i + 1} (mensagem) está vazia.`;
-      if (s.type !== 'text' && !s.media) return `A etapa ${i + 1} (${{ image: 'imagem', video: 'vídeo', audio: 'áudio' }[s.type]}) está sem arquivo.`;
+      if (s.type !== 'text' && !s.media) return `A etapa ${i + 1} (${NOFILE[s.type]}) está sem arquivo.`;
+      const k = s.wait && i < f.steps.length - 1 ? nudgesOf(s).findIndex(lacks) : -1;
+      if (k >= 0) return `Depois da etapa ${i + 1}, o follow-up ${k + 1} ${lacks(nudgesOf(s)[k])}.`;
     }
     return null;
   }
@@ -76,7 +86,9 @@
 
   async function runStep(job, step) {
     const t = job.target;
+    if (ZF.vars && /\{\s*c[oô]njuge/i.test(step.text || '') && !t.test) await ZF.vars.scan(t.id, t.phone).catch(() => {}); // última chance de achar o nome na conversa
     const text = step.type === 'text' || step.type === 'image' || step.type === 'video' ? fill(step.text, t) : '';
+    if (step.type === 'text' && !text) throw new Error('A mensagem ficou vazia para este contato');
     const media = step.type !== 'text' ? await ZF.store.getMedia(step.media.id) : null;
     const wppReady = ZF.ctx.ready && !!t.id;
 
@@ -169,32 +181,52 @@
 
   /* ---------- Esperar a resposta do lead antes da próxima etapa ---------- */
   const KWAIT = 'zf_waiting';
-  const WAIT_MAX = 48 * 3600000; // depois disso encerra: um envio em espera bloqueia outros funis para o mesmo lead
+  const WAIT_MAX = 48 * 3600000; // tanto tempo depois do último follow-up, encerra: um envio em espera bloqueia outros funis para o mesmo lead
   // só os envios em espera são gravados: podem durar horas e precisam sobreviver a um F5
   const saveWaiting = () => chrome.storage.local.set({ [KWAIT]: jobs.filter((j) => j.wait) }).catch(() => {});
 
+  /* wait: { since, from: último follow-up (ou o início), n: próximo follow-up, nudgeAt: quando ele vence, replied, ok } */
+  const gapOf = (x) => x.n * UNIT[x.u];
   async function waitReply(job, step) {
-    const t = job.target;
-    const w = (job.wait = job.wait || { since: Date.now(), nudgeAt: Date.now() + (step.nudge || 5) * 60000 });
-    job.status = step.wait === 'word' ? 'Esperando a resposta certa do cliente' : 'Esperando o cliente responder';
-    emit();
+    const t = job.target, list = nudgesOf(step);
+    const w = (job.wait = job.wait || { since: Date.now(), n: 0, nudgeAt: list.length ? Date.now() + gapOf(list[0]) : 0 });
+    if (w.n == null) w.n = w.nudged ? 1 : 0; // espera gravada por uma versão anterior
+    w.from = w.from || w.since;
+    const pending = () => w.n < list.length && !w.replied;
+    const show = () => {
+      job.status = (step.wait === 'word' ? 'Esperando a resposta certa do cliente' : 'Esperando o cliente responder') + (pending() ? ` · follow-up ${w.n + 1} de ${list.length} às ${new Date(w.nudgeAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '');
+      emit();
+    };
+    job.showWait = show;
+    show();
     saveWaiting();
     try {
       while (!w.ok) {
-        if (job.stop || Date.now() - w.since > WAIT_MAX) throw stopErr();
-        const nudge = !w.nudged && Date.now() >= w.nudgeAt;
-        if ((nudge || Date.now() >= w.checkAt) && ZF.ctx.ready) {
+        const now = Date.now();
+        if (job.stop || now - (pending() ? w.nudgeAt : w.from) > WAIT_MAX) throw stopErr();
+        // de 1 hora em diante o lead já largou a conversa: respeita o horário dos follow-ups
+        const nudge = pending() && now >= w.nudgeAt && !(gapOf(list[w.n]) >= UNIT.h && ZF.followup && !ZF.followup.inHours(t)) && list[w.n];
+        if ((nudge || now >= w.checkAt) && ZF.ctx.ready) {
           delete w.checkAt;
-          if (nudge) w.nudged = true; // marca antes de enviar: nunca manda dois "?"
+          if (nudge) { // marca antes de enviar: nunca manda o mesmo duas vezes
+            w.n++;
+            w.from = now;
+            if (list[w.n]) w.nudgeAt = now + gapOf(list[w.n]);
+          }
           saveWaiting();
           try {
             const silent = await ZF.bridge.call('lastIsMine', { chatId: t.id });
             // shortcut: resposta perdida com o PC desligado só destrava "qualquer coisa"; para a específica, a ponte teria de devolver o texto
             if (!silent && step.wait === 'any') w.ok = true;
-            if (nudge && silent && !w.replied && !job.stop) await ZF.bridge.call('send', { chatId: t.id, kind: 'text', text: '?' }, { timeout: 60000 });
+            // runStep numa "sombra" do envio: se o lead responder enquanto digita, o follow-up não sai e o funil continua
+            if (nudge && silent) await runStep(Object.create(job, { stop: { get: () => job.stop || !!w.replied || !!w.ok } }), nudge);
           } catch (e) {
-            console.warn('[ZapFunil] "?" não enviado', e); // não derruba o funil: continua esperando a resposta
+            if (!e.stopped) {
+              console.warn('[ZapFunil] follow-up não enviado', e); // não derruba o funil: continua esperando a resposta
+              if (nudge) (job.notes = job.notes || []).push(`Etapa ${job.index + 1}: o follow-up ${w.n} não saiu (${short(e.message || String(e))}).`);
+            }
           }
+          show();
         }
         await sleep(500);
       }
@@ -207,15 +239,21 @@
     const d = e.data;
     if (e.source !== window || !d || d.__zf !== 'evt' || d.type !== 'msg') return;
     for (const j of jobs) {
-      if (!j.wait || (d.t && d.t * 1000 < j.wait.since - 60000) || !ZF.triggers.isFrom(d, j.target)) continue; // 60 s: folga entre os relógios
+      if (!j.wait || (d.t && d.t * 1000 < j.wait.since - 60000)) continue; // 60 s: folga entre os relógios
       const s = j.steps[j.index];
+      if (d.fromMe) { // alguém falou com o lead: o próximo follow-up conta a partir daqui
+        const x = nudgesOf(s)[j.wait.n];
+        if (x && ZF.triggers.sameLead(d, j.target)) { j.wait.nudgeAt = Math.max(j.wait.nudgeAt, (d.t ? d.t * 1000 : Date.now()) + gapOf(x)); saveWaiting(); j.showWait(); }
+        continue;
+      }
+      if (!ZF.triggers.isFrom(d, j.target)) continue;
       j.wait.replied = true;
       if (s.wait === 'any' || ZF.triggers.matches(s, d.body)) j.wait.ok = true;
     }
   });
   chrome.storage.local.get(KWAIT).then((r) => {
     for (const job of r[KWAIT] || []) {
-      job.wait.nudgeAt = Math.max(job.wait.nudgeAt, Date.now() + rnd(20, 180) * 1000); // PC religado: não manda todos os "?" de uma vez
+      if (Date.now() - job.wait.nudgeAt < WAIT_MAX) job.wait.nudgeAt = Math.max(job.wait.nudgeAt, Date.now() + rnd(20, 180) * 1000); // PC religado: não manda todos de uma vez
       job.wait.checkAt = Date.now() + 20000; // a resposta pode ter chegado com a página fechada
       jobs.push(job);
       execute(job);
@@ -273,6 +311,8 @@
   const runner = {
     jobs,
     validate,
+    nudgesOf,
+    UNIT,
     fill,
     firstNameOf,
     hourFor,
@@ -283,7 +323,8 @@
     isBusy: (chatId) => jobs.some((j) => j.target.id === chatId && (j.state === 'running')),
 
     start(funnel, target, settings) {
-      if (target.id && runner.isBusy(target.id)) return null;
+      // follow-up programado pode sair enquanto outro funil só espera a resposta do lead
+      if (target.id && jobs.some((j) => j.target.id === target.id && j.state === 'running' && !(target.plan && j.wait))) return null;
       try { ZF.triggers && ZF.triggers.markEntered(target, funnel.id); } catch (_) {} // envio manual, do celular ou por gatilho: o lead já entrou
       const steps = structuredClone(funnel.steps); // cópia: edições durante o envio não afetam o disparo
       const job = {
@@ -329,7 +370,7 @@
     },
     async testTarget() {
       const me = await ZF.bridge.call('me');
-      return { id: me.id, title: 'Você (teste)', given: 'Maria', isGroup: false, test: true };
+      return { id: me.id, title: 'Você (teste)', given: 'Maria', conjuge: 'João', isGroup: false, test: true };
     },
   };
 

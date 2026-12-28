@@ -85,11 +85,13 @@
   ['keydown', 'keyup', 'keypress', 'paste', 'copy', 'cut', 'dragenter', 'dragover', 'drop'].forEach((ev) => host.addEventListener(ev, (e) => e.stopPropagation()));
 
   const launcher = h('button', { class: 'launcher', title: 'Abrir BatZap', 'aria-label': 'Abrir BatZap', onclick: () => setOpen(true) }, ic('bat'), h('span', { class: 'ldot' }));
+  // follow-up da conversa aberta, sempre à vista ao lado do chat
+  const fuBtn = h('button', { class: 'launcher fu', hidden: true, onclick: () => { setOpen(true); if (S.screen !== 'plan') go('plans', { dir: 'fwd' }); } }, ic('clock'), h('span', { class: 'fn' }));
   const bodyEl = h('div', { class: 'body' });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'BatZap' }, bodyEl);
   const dockEl = h('div', { class: 'dock' });
   const toastsEl = h('div', { class: 'toasts' });
-  root.append(h('style', {}, ZF.css), launcher, sheet, dockEl, toastsEl);
+  root.append(h('style', {}, ZF.css), launcher, fuBtn, sheet, dockEl, toastsEl);
 
   function applyTheme() {
     const d = document.documentElement;
@@ -212,6 +214,13 @@
       warn.hidden = !ZF.ctx.bridgeOk || ZF.ctx.ready;
       warn.textContent = 'Modo compatibilidade: o envio de áudio pode falhar. Toque para ver o diagnóstico.';
     }
+    const lead = chat && chat.id && !chat.isGroup, n = lead ? ZF.plans.pending(chat.id, chat.phone) : 0;
+    fuBtn.hidden = S.open || !lead;
+    fuBtn.title = lead ? `Follow-up de ${chat.title || 'este lead'}${n ? ` · ${plural(n, 'programado', 'programados')}` : ''}` : '';
+    fuBtn.setAttribute('aria-label', fuBtn.title);
+    fuBtn.querySelector('.fn').textContent = n || '';
+    const fuRow = root.querySelector('[data-plans]');
+    if (fuRow) fuRow.textContent = !lead ? 'Abra a conversa de um lead' : `${chat.title || 'Conversa aberta'} · ${n ? plural(n, 'programado', 'programados') : 'nada programado'}`;
     const busy = !!(chat && chat.id && runner.isBusy(chat.id));
     root.querySelectorAll('[data-send]').forEach((b) => {
       b.disabled = !chat || busy;
@@ -247,10 +256,12 @@
   runner.onChange(renderDock);
   ZF.followup.onChange(() => { const n = root.querySelector('[data-fu]'); if (n) n.textContent = ZF.followup.summary(); });
 
+  ZF.plans.onChange(updateChatUI);
+
   /* ============================== Navegação / salvamento ============================== */
   let saveT = null;
   let savedEl = null;
-  const touch = () => {
+  const saveSoon = () => {
     clearTimeout(saveT);
     saveT = setTimeout(flushSave, 350);
   };
@@ -271,7 +282,7 @@
   }
 
   function render(dir) {
-    const scr = S.screen === 'edit' ? editScreen() : S.screen === 'settings' ? settingsScreen() : S.screen === 'triggers' ? ZF.triggersScreen({ h, funnels: S.funnels, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'remote' ? ZF.remoteScreen({ h, toast, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'followup' ? ZF.followupScreen({ h, ic, toast, confirmDialog, showMenu, insertAtCursor, autosize, funnels: S.funnels, isOpen: () => S.open, back: () => go('home', { dir: 'back' }) }) : homeScreen();
+    const scr = S.screen === 'edit' ? editScreen() : S.screen === 'settings' ? settingsScreen() : S.screen === 'triggers' ? ZF.triggersScreen({ h, funnels: S.funnels, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'remote' ? ZF.remoteScreen({ h, toast, back: () => go('settings', { dir: 'back' }) }) : S.screen === 'plan' ? editScreen() : S.screen === 'plans' ? ZF.plansScreen({ h, ic, toast, confirmDialog, close: () => setOpen(false), edit: (p) => { S.plan = p; S.planDirty = false; go('plan', { dir: 'fwd' }); }, back: () => go('home', { dir: 'back' }) }) : S.screen === 'followup' ? ZF.followupScreen({ h, ic, toast, confirmDialog, showMenu, insertAtCursor, autosize, funnels: S.funnels, isOpen: () => S.open, back: () => go('home', { dir: 'back' }) }) : homeScreen();
     scr.classList.add(dir === 'fwd' ? 'in-right' : dir === 'back' ? 'in-left' : 'x');
     bodyEl.replaceChildren(scr);
     updateChatUI();
@@ -281,6 +292,7 @@
     stopAudio();
     cancelRec();
     flushSave();
+    S.leave = null;
     S.screen = screen;
     if (id) S.editId = id;
     S.addOpen = false;
@@ -290,6 +302,7 @@
     S.open = v;
     sheet.toggleAttribute('data-open', v);
     launcher.hidden = v;
+    updateChatUI();
     schedulePoll();
     if (v) poll();
     else {
@@ -405,9 +418,9 @@
         'div',
         { class: 'scroll' },
         onboarding,
-        h('div', { class: 'group', style: 'margin-bottom:12px' }, h('button', { class: 'row', onclick: () => go('followup', { dir: 'fwd' }) }, h('span', { class: 'fi', style: '--c:#30d158' }, ic('clock')), h('span', { class: 'meta' }, h('span', { class: 't' }, 'Follow-ups'), h('span', { class: 's', 'data-fu': '' }, ZF.followup.summary())), h('span', { class: 'chev' }, ic('chevR')))),
+        h('div', { class: 'group', style: 'margin-bottom:12px' }, h('button', { class: 'row', onclick: () => go('plans', { dir: 'fwd' }) }, h('span', { class: 'fi', style: '--c:#ff9f0a' }, ic('send')), h('span', { class: 'meta' }, h('span', { class: 't' }, 'Programar follow-up'), h('span', { class: 's', 'data-plans': '' })), h('span', { class: 'chev' }, ic('chevR'))), h('button', { class: 'row', onclick: () => go('followup', { dir: 'fwd' }) }, h('span', { class: 'fi', style: '--c:#30d158' }, ic('clock')), h('span', { class: 'meta' }, h('span', { class: 't' }, 'Follow-ups'), h('span', { class: 's', 'data-fu': '' }, ZF.followup.summary())), h('span', { class: 'chev' }, ic('chevR')))),
         list,
-        h('div', { class: 'hint' }, 'Nos textos, ', h('kbd', {}, '{nome}'), ' vira o primeiro nome do contato e ', h('kbd', {}, '{saudacao}'), ' vira Bom dia, Boa tarde ou Boa noite.')
+        h('div', { class: 'hint' }, 'Nos textos, ', h('kbd', {}, '{nome}'), ' vira o primeiro nome do contato, ', h('kbd', {}, '{saudacao}'), ' vira Bom dia, Boa tarde ou Boa noite e ', h('kbd', {}, '{conjuge}'), ' vira o nome do cônjuge que o lead mandou.')
       )
     );
   }
@@ -473,7 +486,9 @@
   };
 
   function editScreen() {
-    const f = funnelById(S.editId);
+    const plan = S.screen === 'plan' ? S.plan : null; // cópia do follow-up programado: só vale ao tocar em Programar
+    const f = plan || funnelById(S.editId);
+    const touch = plan ? () => (S.planDirty = true) : saveSoon;
     if (!f) {
       S.screen = 'home';
       return homeScreen();
@@ -490,55 +505,18 @@
         'div',
         { class: 'vars' },
         h('span', { class: 'lab' }, 'Inserir:'),
-        h('button', { class: 'vchip', title: 'Primeiro nome do contato', onclick: () => insertAtCursor(ta, '{nome}') }, '{nome}'),
-        h('button', { class: 'vchip', title: 'Bom dia, Boa tarde ou Boa noite', onclick: () => insertAtCursor(ta, '{saudacao}') }, '{saudacao}')
+        ZF.vars.LIST.map(([v, ins, tip]) => h('button', { class: 'vchip', title: tip, onclick: () => insertAtCursor(ta, ins) }, v))
       );
 
     /* ----- mídia ----- */
-    async function setImage(s, file) {
+    async function setFile(s, file, name) {
       S.busy.add(s.id);
       renderSteps();
       try {
-        const r = await media.processImage(file);
-        const id = store.uid();
-        await store.putMedia(id, r.blob);
-        s.media = { id, name: file.name || 'imagem.jpg', mime: r.mime, size: r.blob.size, thumb: r.thumb, width: r.width, height: r.height };
+        s.media = await media.attach(s.type, file, name || file.name);
         touch();
-      } catch (e) {
-        toast(e.message, 'err');
-      } finally {
-        S.busy.delete(s.id);
-        renderSteps();
-      }
-    }
-    async function setVideo(s, file) {
-      S.busy.add(s.id);
-      renderSteps();
-      try {
-        const r = await media.processVideo(file);
-        const id = store.uid();
-        await store.putMedia(id, r.blob);
-        s.media = { id, name: file.name || 'video.mp4', mime: r.mime, size: r.blob.size, thumb: r.thumb, duration: r.duration, width: r.width, height: r.height };
-        touch();
-        if (!/mp4/i.test(r.mime)) toast('Dica: MP4 (H.264) é o formato mais compatível com o WhatsApp', 'err');
-      } catch (e) {
-        toast(e.message, 'err');
-      } finally {
-        S.busy.delete(s.id);
-        renderSteps();
-      }
-    }
-    async function setAudio(s, blob, name) {
-      S.busy.add(s.id);
-      renderSteps();
-      try {
-        const r = await media.toVoiceNote(blob);
-        const id = store.uid();
-        await store.putMedia(id, r.blob);
-        const base = (name || 'audio').replace(/\.[^.]+$/, '');
-        s.media = { id, name: r.ok ? base + '.ogg' : name || 'audio', mime: r.mime, size: r.blob.size, duration: r.duration, peaks: r.peaks, converted: r.converted, ok: r.ok };
-        touch();
-        if (!r.ok) toast('Não consegui converter; vou enviar no formato original', 'err');
+        if (s.media.ok === false) toast('Não consegui converter; vou enviar no formato original', 'err');
+        if (s.type === 'video' && !/mp4/i.test(s.media.mime)) toast('Dica: MP4 (H.264) é o formato mais compatível com o WhatsApp', 'err');
       } catch (e) {
         toast(e.message, 'err');
       } finally {
@@ -566,7 +544,7 @@
       clearInterval(r.timer);
       S.rec = null;
       const blob = await r.recorder.stop();
-      await setAudio(s, blob, 'gravacao.ogg');
+      await setFile(s, blob, 'gravacao.ogg');
     }
 
     /* ----- corpos de cada tipo ----- */
@@ -577,7 +555,7 @@
     }
     function bodyImage(s) {
       if (S.busy.has(s.id)) return h('div', { class: 'busy' }, h('div', { class: 'spin' }), 'Preparando imagem…');
-      const pick = (file) => file && setImage(s, file);
+      const pick = (file) => file && setFile(s, file);
       if (!s.media) {
         const zone = h(
           'label',
@@ -605,7 +583,7 @@
     }
     function bodyVideo(s) {
       if (S.busy.has(s.id)) return h('div', { class: 'busy' }, h('div', { class: 'spin' }), 'Preparando vídeo…');
-      const pick = (file) => file && setVideo(s, file);
+      const pick = (file) => file && setFile(s, file);
       const accept = 'video/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.3gp';
       if (!s.media) {
         const zone = h('label', { class: 'drop', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: (e) => { e.preventDefault(); zone.classList.remove('over'); pick(e.dataTransfer.files[0]); } }, ic('video'), 'Escolher vídeo (MP4…) ou soltar aqui', h('input', { type: 'file', accept, onchange: (e) => pick(e.target.files[0]) }));
@@ -620,7 +598,7 @@
       if (S.busy.has(s.id)) return h('div', { class: 'busy' }, h('div', { class: 'spin' }), 'Preparando áudio…');
       if (S.rec && S.rec.stepId === s.id)
         return h('div', { class: 'recrow' }, h('span', { class: 'recdot' }), h('span', { class: 'rect', 'data-rect': '' }, '0:00'), h('button', { class: 'pill sec', onclick: () => { cancelRec(); renderSteps(); } }, 'Cancelar'), h('button', { class: 'pill red', onclick: () => finishRec(s) }, 'Concluir'));
-      const pick = (file) => file && setAudio(s, file, file.name);
+      const pick = (file) => file && setFile(s, file);
       if (!s.media)
         return h('div', { class: 'duo' }, h('label', { class: 'pick' }, ic('upload'), 'Escolher arquivo', h('input', { type: 'file', accept: 'audio/*,.ogg,.opus,.m4a,.mp3,.wav,.aac', onchange: (e) => pick(e.target.files[0]) })), h('button', { class: 'pick rec', onclick: () => startRec(s) }, ic('micf'), 'Gravar agora'));
       const m = s.media;
@@ -635,6 +613,8 @@
         m.ok === false ? h('div', { class: 'warn' }, 'Mantido no formato original; pode não tocar em alguns celulares.') : null
       );
     }
+
+    const bodyOf = (s) => ({ text: bodyText, image: bodyImage, video: bodyVideo, audio: bodyAudio })[s.type](s);
 
     /* ----- cartão da etapa ----- */
     function stepCard(s, i) {
@@ -678,12 +658,12 @@
       const menuBtn = h('button', { class: 'ibtn sm', 'aria-label': 'Mais ações', title: 'Mais ações', onclick: () => showMenu(menuBtn, [
         { label: 'Mover para cima', icon: 'up', disabled: i === 0, run: () => move(i, i - 1) },
         { label: 'Mover para baixo', icon: 'down', disabled: i === f.steps.length - 1, run: () => move(i, i + 1) },
-        { label: 'Duplicar', icon: 'copy', run: () => { f.steps.splice(i + 1, 0, Object.assign(structuredClone(s), { id: store.uid() })); touch(); renderSteps(); } },
+        { label: 'Duplicar', icon: 'copy', run: () => { const c = structuredClone(s); [c, ...(c.nudges || [])].forEach((x) => (x.id = store.uid())); f.steps.splice(i + 1, 0, c); touch(); renderSteps(); } },
         { label: 'Remover', icon: 'trash', danger: true, run: () => { if (S.rec && S.rec.stepId === s.id) cancelRec(); f.steps.splice(i, 1); touch(); renderSteps(); } },
       ]) }, ic('dots'));
       card.append(
         h('div', { class: 'sh' }, grip, h('div', { class: 'stype' }, h('span', { class: 'sico ' + s.type }, ic(TYPE_ICON[s.type])), TYPE_LABEL[s.type]), menuBtn),
-        s.type === 'text' ? bodyText(s) : s.type === 'image' ? bodyImage(s) : s.type === 'video' ? bodyVideo(s) : bodyAudio(s)
+        bodyOf(s)
       );
       return card;
     }
@@ -694,6 +674,24 @@
       renderSteps();
     }
 
+    /* ----- o que mandar enquanto o lead não responde ----- */
+    function nudgeList(s) {
+      if (!s.nudges) s.nudges = runner.nudgesOf(s).map((x) => Object.assign({ id: store.uid() }, x)); // funil antigo: o "?" vira um follow-up editável
+      const add = () => { s.nudges.push({ id: store.uid(), n: s.nudges.length ? 1 : 5, u: s.nudges.length ? 'h' : 'm', type: 'text', text: '' }); touch(); renderSteps(); };
+      return h('div', { class: 'nudges' },
+        h('div', { class: 'nt' }, 'Se ele não responder'),
+        s.nudges.map((x, i) => h('div', { class: 'nudge' },
+          h('div', { class: 'fwait' }, i ? 'Mais' : 'Após',
+            h('input', { class: 'fld', type: 'number', min: 1, value: x.n, 'aria-label': `Tempo do follow-up ${i + 1}`, oninput: (e) => { x.n = Math.max(1, Number(e.target.value) || 1); touch(); } }),
+            h('select', { class: 'fld', 'aria-label': 'Unidade', onchange: (e) => { x.u = e.target.value; touch(); } }, [['m', 'min'], ['h', 'horas'], ['d', 'dias']].map(([v, l]) => h('option', { value: v, selected: v === x.u }, l))),
+            h('select', { class: 'fld', 'aria-label': 'Tipo', onchange: (e) => { if (S.rec && S.rec.stepId === x.id) cancelRec(); x.type = e.target.value; delete x.media; touch(); renderSteps(); } }, Object.entries(TYPE_LABEL).map(([v, l]) => h('option', { value: v, selected: v === x.type }, l))),
+            h('span', { class: 'sp' }),
+            h('button', { class: 'ibtn sm', title: 'Remover', 'aria-label': `Remover follow-up ${i + 1}`, onclick: () => { if (S.rec && S.rec.stepId === x.id) cancelRec(); s.nudges.splice(i, 1); touch(); renderSteps(); } }, ic('trash'))),
+          bodyOf(x))),
+        h('button', { class: 'tbtn', onclick: add }, ic('plus'), 'Follow-up'),
+        h('div', { class: 'nh' }, s.nudges.length ? 'Cada tempo conta a partir da mensagem anterior. Para assim que ele responder.' : 'Só espera a resposta, sem mandar nada.'));
+    }
+
     function gapRow(s) {
       const val = h('span', { class: 'gv' }, fmtSec(Number(s.delay) || 0));
       const set = (n) => {
@@ -702,14 +700,15 @@
         touch();
       };
       const cur = () => Number(s.delay) || 0;
-      const mode = h('select', { 'aria-label': 'Quando enviar a próxima etapa', onchange: (e) => { s.wait = e.target.value; s.nudge = s.nudge || 5; touch(); renderSteps(); } }, [['', 'Seguir pelo tempo'], ['any', 'Só se responder qualquer coisa'], ['word', 'Só se responder algo específico']].map(([v, l]) => h('option', { value: v, selected: v === (s.wait || '') }, l)));
+      const mode = h('select', { 'aria-label': 'Quando enviar a próxima etapa', onchange: (e) => { s.wait = e.target.value; touch(); renderSteps(); } }, [['', 'Seguir pelo tempo'], ['any', 'Só se responder qualquer coisa'], ['word', 'Só se responder algo específico']].map(([v, l]) => h('option', { value: v, selected: v === (s.wait || '') }, l)));
       return h(
         'div',
         { class: 'gap' },
         h('div', { class: 'gwait' },
           mode,
           s.wait === 'word' ? h('input', { type: 'text', value: s.keywords || '', placeholder: 'Ex.: sim, quero, pode mandar', 'aria-label': 'Respostas aceitas, separadas por vírgula', oninput: (e) => { s.keywords = e.target.value; touch(); } }) : null,
-          s.wait ? h('label', {}, 'Sem resposta em', h('input', { type: 'number', min: 1, value: s.nudge || 5, oninput: (e) => { s.nudge = Math.max(1, Number(e.target.value) || 5); touch(); } }), 'min, enviar “?”') : null),
+          ),
+        s.wait ? nudgeList(s) : null,
         h('div', { class: 'stepper', role: 'group', 'aria-label': 'Tempo de espera antes da próxima etapa' }, h('span', { class: 'lbl' }, ic('clock'), s.wait ? 'Depois, aguardar' : 'Aguardar'), h('button', { 'aria-label': 'Menos', onclick: () => set(cur() - (cur() > 10 ? 5 : 1)) }, '−'), val, h('button', { 'aria-label': 'Mais', onclick: () => set(cur() + (cur() >= 10 ? 5 : 1)) }, '+'))
       );
     }
@@ -720,7 +719,7 @@
       const tiles = S.addOpen
         ? h('div', { class: 'tiles' }, ['text', 'image', 'video', 'audio'].map((t) => h('button', { class: 'tile', onclick: () => addStep(t) }, h('span', { class: 'sico ' + t }, ic(TYPE_ICON[t])), TYPE_LABEL[t])))
         : null;
-      addEl.replaceChildren(...[h('div', { class: 'group', style: 'margin-top:12px' }, h('button', { class: 'row addrow', 'aria-expanded': String(S.addOpen), onclick: () => { S.addOpen = !S.addOpen; renderSteps(); } }, ic(S.addOpen ? 'x' : 'plus'), S.addOpen ? 'Cancelar' : 'Adicionar etapa')), tiles].filter(Boolean));
+      addEl.replaceChildren(...[h('div', { class: 'group', style: 'margin-top:12px' }, h('button', { class: 'row addrow', 'aria-expanded': String(S.addOpen), onclick: () => { S.addOpen = !S.addOpen; renderSteps(); } }, ic(S.addOpen ? 'x' : 'plus'), S.addOpen ? 'Cancelar' : plan ? 'Adicionar mensagem' : 'Adicionar etapa')), tiles].filter(Boolean));
     }
     function addStep(type) {
       const s = { id: store.uid(), type, text: '', delay: type === 'text' ? 3 : 4 };
@@ -738,6 +737,7 @@
     const colors = h('div', { class: 'colors', role: 'group', 'aria-label': 'Cor do funil' }, store.COLORS.map((c) => h('button', { class: 'cdot', style: `--c:${c}`, 'aria-label': 'Cor ' + c, 'aria-pressed': String(f.color === c), onclick: () => { f.color = c; touch(); colors.querySelectorAll('.cdot').forEach((b) => b.setAttribute('aria-pressed', String(b.style.getPropertyValue('--c') === c))); } })));
 
     renderSteps();
+    if (plan) return planEditor(plan, touch, scrollEl, [stepsEl, addEl]);
     scrollEl.append(
       stepsEl,
       addEl,
@@ -760,6 +760,47 @@
       scrollEl,
       h('div', { class: 'footbar' }, h('button', { class: 'pill sec big', title: 'Envia este funil para a sua própria conversa', onclick: () => onTest(f) }, ic('send'), 'Testar comigo'), h('button', { class: 'pill big', 'data-send': '', onclick: () => onSend(f) }, 'Enviar agora'))
     );
+  }
+
+  /* ============================== Tela: programar um follow-up (mesmo editor de etapas do funil) ============================== */
+  function planEditor(p, touch, scrollEl, steps) {
+    const local = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const lisbon = h('small', {});
+    const time = h('input', { class: 'fld', type: 'datetime-local', 'aria-label': 'Quando enviar', onchange: (e) => { const t = new Date(e.target.value).getTime(); if (t) set(t); } });
+    const set = (t, quiet) => {
+      p.at = t;
+      time.value = local(t);
+      lisbon.textContent = /^351\d{9}$/.test(p.phone || p.chatId.split('@')[0]) ? `Em Portugal: ${new Date(t).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No horário deste computador';
+      if (!quiet) touch();
+    };
+    set(p.at, true);
+    const at9 = (d) => { const x = new Date(); x.setDate(x.getDate() + d); return x.setHours(9, 0, 0, 0); };
+    const quick = [['30 min', () => Date.now() + 18e5], ['1 h', () => Date.now() + 36e5], ['3 h', () => Date.now() + 108e5], ['Amanhã 9h', () => at9(1)], ['3 dias', () => at9(3)], ['7 dias', () => at9(7)]];
+    const sw = h('button', { class: 'sw', role: 'switch', 'aria-checked': String(!!p.stopOnReply), 'aria-label': 'Cancelar se ele responder antes', onclick: () => { p.stopOnReply = !p.stopOnReply; sw.setAttribute('aria-checked', String(p.stopOnReply)); touch(); } });
+    const close = () => go('plans', { dir: 'back' });
+    const leave = async () => { if (!S.planDirty || (await confirmDialog({ title: 'Descartar as mudanças?', message: 'Este follow-up ainda não foi salvo.', ok: 'Descartar', danger: true }))) close(); };
+    S.leave = leave;
+    const ready = () => { const err = S.busy.size || S.rec ? 'Espere o arquivo terminar de preparar' : runner.validate(p); if (err) toast(p.steps.length ? err : 'Adicione uma mensagem', 'err'); return !err; };
+    const save = async () => {
+      if (!ready()) return;
+      if (p.at <= Date.now()) return toast('Escolha um horário que ainda não passou', 'err');
+      const { isNew, ...plan } = p;
+      ok.disabled = true;
+      try { await ZF.plans.put(Object.assign(plan, { made: Date.now() })); toast('Programado: ' + ZF.plans.when(p.at).toLowerCase()); close(); } catch (e) { ok.disabled = false; toast(e.message, 'err'); }
+    };
+    const ok = h('button', { class: 'pill big', onclick: save }, p.isNew ? 'Programar' : 'Salvar');
+    scrollEl.append(
+      h('div', { class: 'group' },
+        h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Quando'), lisbon), time),
+        h('div', { class: 'row quick' }, quick.map(([l, t]) => h('button', { class: 'vchip', onclick: () => set(t()) }, l))),
+        h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Cancelar se ele responder antes')), sw)),
+      h('div', { class: 'gtitle' }, 'Mensagens'), ...steps,
+      h('div', { class: 'hint' }, 'O WhatsApp Web precisa estar aberto neste computador na hora do envio.'));
+    return h('div', { class: 'screen' },
+      h('div', { class: 'bar' }, h('button', { class: 'tbtn', onclick: leave }, ic('chevL'), 'Voltar'), h('span', { class: 'sp' })),
+      h('div', { class: 'ltitle' }, p.isNew ? 'Novo follow-up' : 'Editar follow-up'), h('div', { class: 'sub' }, 'Para ' + (p.name || '+' + p.phone)),
+      scrollEl,
+      h('div', { class: 'footbar' }, h('button', { class: 'pill sec big', title: 'Envia para a sua própria conversa', onclick: () => ready() && onTest(Object.assign({ name: 'Follow-up', color: '#ff9f0a' }, p)) }, ic('send'), 'Testar comigo'), ok));
   }
 
   /* ============================== Tela: Ajustes ============================== */
@@ -855,6 +896,7 @@
       if (e.key === 'Escape' && S.open && e.composedPath().includes(host)) {
         if (openMenu) closeMenu();
         else if (sheet.querySelector('.scrim')) sheet.querySelector('.scrim').remove();
+        else if (S.leave) S.leave();
         else if (S.screen !== 'home') go('home', { dir: 'back' });
         else setOpen(false);
         return;

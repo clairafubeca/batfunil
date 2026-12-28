@@ -175,6 +175,15 @@ kbd{font:inherit;font-size:11.5px;background:var(--fill);border-radius:5px;paddi
 .fwait{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:13px;color:var(--label2)}
 .fprev{white-space:pre-wrap;word-break:break-word;font-size:14px;margin:0}
 
+:host([data-theme=dark]) .fld{color-scheme:dark}
+.launcher.fu{top:calc(42% + 78px);height:52px;gap:3px;color:var(--orange)}.launcher.fu svg{font-size:20px}
+.launcher .fn{font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}.launcher .fn:empty{display:none}
+.quick{flex-wrap:wrap;gap:6px;min-height:0;padding:10px 14px}.quick .vchip{padding:6px 11px;border-radius:14px}
+.lead .st-error,.lead .st-late,.lead .st-optout{color:var(--red)}.lead .st-done{color:var(--green)}
+.nudges{position:relative;width:100%;background:var(--solid);border-radius:14px;padding:10px 12px;box-shadow:0 0 0 .5px var(--sep);border-left:3px solid var(--orange)}
+.nudges .nt{font-weight:600;font-size:13px;margin-bottom:8px}.nudges .nh{font-size:12px;color:var(--label2);margin-top:2px}
+.nudge{padding:10px 0;border-top:.5px solid var(--sep)}.nudge .fwait{gap:6px}.nudge .fld[type=number]{width:52px}.nudge .sp{flex:1}
+
 /* ---- Dock de envios ---- */
 .dock{position:absolute;right:16px;bottom:16px;width:392px;max-width:calc(100vw - 32px);max-height:40vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .job{pointer-events:auto;background:var(--sheet);backdrop-filter:blur(40px) saturate(190%);-webkit-backdrop-filter:blur(40px) saturate(190%);border-radius:16px;padding:11px 12px 12px 14px;box-shadow:var(--shadow);animation:rise .3s cubic-bezier(.2,.9,.25,1) both}

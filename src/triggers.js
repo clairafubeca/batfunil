@@ -71,7 +71,8 @@
     return kws(r).some((k) => t.includes(' ' + k + ' '));
   };
   /** A mensagem recebida (d) é deste lead? O telefone une @lid e @c.us. */
-  const isFrom = (d, t) => !d.fromMe && OK.includes(d.kind) && keysOf(d.chatId, d.phone).some((k) => keysOf(t.id, t.phone).includes(k));
+  const sameLead = (d, t) => keysOf(d.chatId, d.phone).some((k) => keysOf(t.id, t.phone).includes(k));
+  const isFrom = (d, t) => !d.fromMe && OK.includes(d.kind) && sameLead(d, t);
   const rnd = (a, b) => a + Math.random() * Math.max(0, b - a);
   // lead com etiqueta (painel), em follow-up ou que já entrou em QUALQUER funil: a mensagem dele é continuação da conversa, nunca um novo disparo
   const blocked = (id, phone) => !!((ZF.followup && ZF.followup.has(id, phone)) || (ZF.remote && ZF.remote.tagged(id, phone)) || (cfg.oneShot !== false && enteredOf(id, phone)));
@@ -233,7 +234,7 @@
   });
 
   load();
-  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf, keysOf, isFrom, kws, matches: (r, body) => matches(r, norm(body)), rmkTick, rmkCount: () => (cfg.rmk.enabled ? Object.keys(rmk).length : 0) };
+  ZF.triggers = { enabled: () => cfg.enabled, setEnabled: (v) => { cfg.enabled = !!v; save(); }, markEntered, unmarkEntered, forget, entered: enteredOf, keysOf, sameLead, isFrom, kws, matches: (r, body) => matches(r, norm(body)), rmkTick, rmkCount: () => (cfg.rmk.enabled ? Object.keys(rmk).length : 0) };
 
   /* ---------- Tela de configuração (mínima; usa helpers do painel) ---------- */
   ZF.triggersScreen = function ({ h, funnels, back }) {

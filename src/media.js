@@ -225,5 +225,16 @@
     return Object.assign({ blob: file, mime: file.type || 'video/mp4' }, info);
   }
 
-  ZF.media = { toVoiceNote, startRecording, processImage, processVideo, peaksOf };
+  /** Prepara o arquivo de uma etapa, guarda e devolve os dados que ficam nela (media). */
+  async function attach(type, blob, name) {
+    const id = ZF.store.uid();
+    const r = await (type === 'image' ? processImage(blob) : type === 'video' ? processVideo(blob) : toVoiceNote(blob));
+    await ZF.store.putMedia(id, r.blob);
+    const m = { id, name: name || { image: 'imagem.jpg', video: 'video.mp4', audio: 'audio' }[type], mime: r.mime, size: r.blob.size, duration: r.duration };
+    if (type !== 'audio') return Object.assign(m, { thumb: r.thumb, width: r.width, height: r.height });
+    if (r.ok) m.name = m.name.replace(/\.[^.]+$/, '') + '.ogg';
+    return Object.assign(m, { peaks: r.peaks, converted: r.converted, ok: r.ok });
+  }
+
+  ZF.media = { attach, toVoiceNote, startRecording, processImage, processVideo, peaksOf };
 })();

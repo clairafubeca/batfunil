@@ -17,7 +17,8 @@ Você pode trocar de conversa e disparar outro funil enquanto o primeiro ainda e
 
 ### Esperar a resposta do cliente
 Entre duas etapas, escolha quando a próxima sai: **Seguir pelo tempo**, **Só se responder qualquer coisa** ou **Só se responder algo específico** (palavras separadas por vírgula; ignora maiúsculas e acentos).
-- Sem resposta em X minutos, envia um “?” (uma vez só) e continua esperando, por até 48 h.
+- **Se ele não responder:** monte quantos follow-ups quiser para aquela etapa (mensagem, imagem, vídeo ou áudio), cada um com o seu tempo em minutos, horas ou dias. O tempo conta da mensagem anterior. Funis antigos continuam com o “?” após 5 minutos, agora editável.
+- Param assim que o lead responde. Os de 1 hora ou mais só saem no horário definido em *Follow-ups → Etapas*. Depois do último, espera mais 48 h e encerra.
 - Depois da resposta, ainda conta o tempo de “Aguardar”. A espera sobrevive a um F5.
 - *Testar comigo* não espera a resposta.
 
@@ -26,11 +27,21 @@ Entre duas etapas, escolha quando a próxima sai: **Seguir pelo tempo**, **Só s
 |---|---|
 | `{nome}` | Primeiro nome do contato (vazio se o contato só tem número ou é grupo; a pontuação é ajustada) |
 | `{saudacao}` | Bom dia / Boa tarde / Boa noite, conforme o horário |
+| `{conjuge}` | Primeiro nome do marido/esposa, lido nas mensagens do lead (nome, data de nascimento e nome do cônjuge). Confira ou corrija na tela *Follow-up* da conversa |
+
+`{chave|texto}` usa o texto quando não há nome. Ex.: `{conjuge|essa pessoa}`.
 
 ### Áudios
 - Aceita MP3, M4A, WAV, OGG etc. ou **grave direto** no painel.
 - A extensão converte para **OGG/Opus mono**, o formato nativo das mensagens de voz, e envia como **mensagem de voz** (com ondinha), tocando também no iPhone.
 - Com *Simular digitação e gravação* ligado, o contato vê “digitando…” e “gravando áudio…” pelo tempo do áudio.
+
+## Programar follow-up para um lead (novo)
+Com a conversa aberta, toque no relógio na borda direita (o número mostra quantos estão programados). No painel do celular, é o relógio no topo da conversa.
+- Escolha data e hora e monte as mensagens: texto, imagem, vídeo, áudio e chaves, em sequência.
+- *Cancelar se ele responder antes* vem ligado. Resposta “parar” cancela sempre.
+- Sai na hora escolhida, mesmo de madrugada. Se o PC ficar mais de 12 h desligado depois da hora, não envia e avisa.
+- Pelo celular, arquivos de até 16 MB; o PC precisa ligar em até 3 dias para recebê-los.
 
 ## Follow-ups (novo)
 Na tela inicial, toque em *Follow-ups*. Nada vem pronto: você cria as etapas e escreve as mensagens.
@@ -80,6 +91,7 @@ Tudo fica no seu navegador (`chrome.storage.local`). Nada é enviado a servidore
 - `src/remote.js`: sincronização com o app do celular.
 - `src/bridge-msgs.js` + `src/triggers.js`: gatilhos automáticos.
 - `src/bridge.js`: ponte no contexto da página que fala com o WA-JS.
+- `src/vars.js`: lê e guarda o nome do cônjuge. `src/plans.js`: follow-ups programados por lead.
 - `src/runner.js`: executor dos funis (variáveis, presença, tentativas, fallback, tarefas paralelas).
 - `src/media.js` + `src/ogg.js`: conversão de áudio para OGG/Opus, gravação e imagens.
 - `src/engine-dom.js`: motor de compatibilidade (simula cliques) para quando o WA-JS não está disponível.
