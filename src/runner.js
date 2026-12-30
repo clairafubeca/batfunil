@@ -154,7 +154,8 @@
     for (const a of attempts) {
       for (let n = 0; n < (a.retries || 1); n++) {
         try {
-          await a.run();
+          const r = await a.run();
+          job.mid = (r && r.id) || ''; // marca na conversa até onde o funil chegou
           ZF.diag.lastEngine = a.engine;
           if (a.note) (job.notes = job.notes || []).push(`Etapa ${job.index + 1}: ${a.note}`);
           if (errors.length) console.warn('[ZapFunil] enviado por "' + a.name + '" depois de falhas:', errors);
@@ -179,17 +180,78 @@
     throw new Error(errors.length === 1 ? short(errors[0].message, 260) : errors.map((e) => `${e.name}: ${short(e.message)}`).join(' · '));
   }
 
-  /* ---------- Esperar a resposta do lead antes da próxima etapa ---------- */
+  /* ---------- Gravação: um F5 ou uma queda de luz não perde o funil ---------- */
   const KWAIT = 'zf_waiting';
+  let loaded = false; // antes de ler o que estava gravado, gravar apagaria tudo
+  const saveJobs = () => { if (loaded) chrome.storage.local.set({ [KWAIT]: jobs.filter((j) => !j.target.test && !j.stop && ['running', 'error'].includes(j.state)) }).catch(() => {}); };
+  const mark = (job) => { job.saved = Date.now(); saveJobs(); };
+  /** Só o que o envio usa: a miniatura das imagens deixava cada envio gravado com mais de 100 KB. */
+  const slim = (steps) => JSON.parse(JSON.stringify(steps, (k, v) => (k === 'media' && v ? { id: v.id, name: v.name, duration: v.duration } : v)));
+
+  /* ---------- Descobrir, pela conversa, até onde o funil chegou ---------- */
+  const bare = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  /** A mensagem enviada (m) é esta etapa? 2 = certeza, 1 = só o tipo bate, 0 = não. */
+  function same(s, m) {
+    if (s.type === 'text') {
+      if (m.type !== 'chat' && m.type !== '') return 0;
+      const parts = (s.text || '').replace(KEYS, '\0').split('\0').map(bare); // as chaves ({nome}, {saudação}) valem qualquer texto
+      return new RegExp('^' + parts.join('.*') + '$').test(bare(m.body)) ? (parts.join('').length >= 8 ? 2 : 1) : 0;
+    }
+    if (!(s.type === 'audio' ? ['ptt', 'audio'] : [s.type]).includes(m.type)) return 0;
+    const d = s.media && s.media.duration;
+    return s.type === 'image' || !d || !m.dur ? 1 : Math.abs(d - m.dur) <= 1 ? 2 : 0;
+  }
+  const keyOf = (id) => String(id || '').split('_')[2] || '';
+  /** Percorre as minhas mensagens em ordem. Só avança. rest: o que enviei depois da última etapa e não é do funil. */
+  function locate(job, msgs) {
+    const k = keyOf(job.mid) ? msgs.findIndex((m) => keyOf(m.id) === keyOf(job.mid)) : -1;
+    const list = k >= 0 ? msgs.slice(k + 1) : msgs.filter((m) => m.t * 1000 >= (job.from || 0) - 60000);
+    let p = k >= 0 ? job.done : 0, mid = job.mid, t = k >= 0 ? msgs[k].t : 0, rest = [];
+    for (const m of list) {
+      // a etapa esperada tem prioridade; pular até 3 à frente só com certeza (mensagem que o WhatsApp não carregou)
+      const i = job.steps.findIndex((s, n) => n >= p && n <= p + 3 && same(s, m) > (n === p ? 0 : 1));
+      if (i >= 0) { p = i + 1; mid = m.id; t = m.t; rest = []; } else rest.push(m);
+    }
+    rest = rest.filter((m) => !job.steps.some((s) => s.wait && nudgesOf(s).some((n) => same(n, m))));
+    return p > job.done ? { done: p, mid, t, rest } : { done: job.done, mid: job.mid, t: p === job.done ? t : 0, rest };
+  }
+  /** Antes de continuar um envio cortado: confere na conversa o que já saiu. auto: a página recarregou, ninguém clicou. */
+  async function recheck(job, auto) {
+    const t = job.target;
+    if (auto) {
+      job.status = 'Retomando de onde parou…';
+      emit();
+      while (!(ZF.ctx.ready && ZF.ctx.injected)) { if (job.stop) throw stopErr(); await sleep(1000); }
+      if (job.wait && !job.mid) return; // espera gravada por uma versão anterior: segue esperando
+      // dá tempo de a conversa sincronizar e não manda para todos de uma vez
+      if (!job.wait && !(await waitMs(job, rnd(20, 90) * 1000))) throw stopErr();
+    } else if (!t.id || !ZF.ctx.ready) return;
+    let msgs = null;
+    while (!msgs) {
+      try { msgs = (await ZF.bridge.call('myMsgs', { chatId: t.id }, { timeout: 30000 })) || []; } catch (e) {
+        if (!auto) throw new Error('Não consegui ler a conversa para saber onde o funil parou. Tente de novo em instantes.');
+        if (!(await waitMs(job, 10000))) throw stopErr();
+      }
+    }
+    const r = locate(job, msgs);
+    if (r.done > job.done) { Object.assign(job, { done: r.done, index: r.done - 1, mid: r.mid, nextAt: 0 }); job.wait = null; }
+    const last = job.steps[job.done - 1];
+    if (last && r.t && !last.wait && !job.nextAt) job.nextAt = (r.t + (Number(last.delay) || 0)) * 1000; // o tempo parado conta como espera
+    if (!auto || job.wait || job.done >= job.total) return;
+    const why = r.rest.length ? 'Há mensagens suas depois da última etapa' : Date.now() - job.saved > RESUME_MAX ? 'Ficou parado mais de 12 h' : '';
+    if (why) throw new Error(`${why}. Parou na etapa ${job.done} de ${job.total}: confira a conversa e toque em “Tentar de novo” para continuar.`);
+  }
+  const offline = () => !!ZF.ctx.state && ZF.ctx.state.online === false; // a luz voltou antes da internet
+  const RESUME_MAX = 12 * 3600000; // depois disso, continuar sozinho sairia fora de contexto
+
+  /* ---------- Esperar a resposta do lead antes da próxima etapa ---------- */
   const WAIT_MAX = 48 * 3600000; // tanto tempo depois do último follow-up, encerra: um envio em espera bloqueia outros funis para o mesmo lead
-  // só os envios em espera são gravados: podem durar horas e precisam sobreviver a um F5
-  const saveWaiting = () => chrome.storage.local.set({ [KWAIT]: jobs.filter((j) => j.wait) }).catch(() => {});
 
   /* wait: { since, from: último follow-up (ou o início), n: próximo follow-up, nudgeAt: quando ele vence, replied, ok } */
   const gapOf = (x) => x.n * UNIT[x.u];
   async function waitReply(job, step) {
     const t = job.target, list = nudgesOf(step);
-    const w = (job.wait = job.wait || { since: Date.now(), n: 0, nudgeAt: list.length ? Date.now() + gapOf(list[0]) : 0 });
+    const w = (job.wait = job.wait || { since: Date.now(), n: 0, nudgeAt: list.length ? Date.now() + gapOf(list[0]) : 0, checkAt: job.back ? Date.now() : undefined }); // retomado: a resposta pode já estar na conversa
     if (w.n == null) w.n = w.nudged ? 1 : 0; // espera gravada por uma versão anterior
     w.from = w.from || w.since;
     const pending = () => w.n < list.length && !w.replied;
@@ -199,21 +261,21 @@
     };
     job.showWait = show;
     show();
-    saveWaiting();
+    mark(job);
     try {
       while (!w.ok) {
         const now = Date.now();
         if (job.stop || now - (pending() ? w.nudgeAt : w.from) > WAIT_MAX) throw stopErr();
         // de 1 hora em diante o lead já largou a conversa: respeita o horário dos follow-ups
         const nudge = pending() && now >= w.nudgeAt && !(gapOf(list[w.n]) >= UNIT.h && ZF.followup && !ZF.followup.inHours(t)) && list[w.n];
-        if ((nudge || now >= w.checkAt) && ZF.ctx.ready) {
+        if ((nudge || now >= w.checkAt) && ZF.ctx.ready && !offline()) {
           delete w.checkAt;
           if (nudge) { // marca antes de enviar: nunca manda o mesmo duas vezes
             w.n++;
             w.from = now;
             if (list[w.n]) w.nudgeAt = now + gapOf(list[w.n]);
           }
-          saveWaiting();
+          saveJobs();
           try {
             const silent = await ZF.bridge.call('lastIsMine', { chatId: t.id });
             // shortcut: resposta perdida com o PC desligado só destrava "qualquer coisa"; para a específica, a ponte teria de devolver o texto
@@ -231,8 +293,7 @@
         await sleep(500);
       }
     } finally {
-      job.wait = null;
-      saveWaiting();
+      job.wait = null; // quem chamou grava, já com a hora da próxima etapa
     }
   }
   window.addEventListener('message', (e) => {
@@ -243,25 +304,71 @@
       const s = j.steps[j.index];
       if (d.fromMe) { // alguém falou com o lead: o próximo follow-up conta a partir daqui
         const x = nudgesOf(s)[j.wait.n];
-        if (x && ZF.triggers.sameLead(d, j.target)) { j.wait.nudgeAt = Math.max(j.wait.nudgeAt, (d.t ? d.t * 1000 : Date.now()) + gapOf(x)); saveWaiting(); j.showWait(); }
+        if (x && ZF.triggers.sameLead(d, j.target)) { j.wait.nudgeAt = Math.max(j.wait.nudgeAt, (d.t ? d.t * 1000 : Date.now()) + gapOf(x)); saveJobs(); if (j.showWait) j.showWait(); }
         continue;
       }
       if (!ZF.triggers.isFrom(d, j.target)) continue;
       j.wait.replied = true;
       if (s.wait === 'any' || ZF.triggers.matches(s, d.body)) j.wait.ok = true;
+      saveJobs();
     }
   });
   chrome.storage.local.get(KWAIT).then((r) => {
     for (const job of r[KWAIT] || []) {
-      if (Date.now() - job.wait.nudgeAt < WAIT_MAX) job.wait.nudgeAt = Math.max(job.wait.nudgeAt, Date.now() + rnd(20, 180) * 1000); // PC religado: não manda todos de uma vez
-      job.wait.checkAt = Date.now() + 20000; // a resposta pode ter chegado com a página fechada
+      if (job.state === 'error' && Date.now() - job.saved > 3 * 86400000) continue; // falha antiga que ninguém retomou
+      job.steps = slim(job.steps);
+      delete job.showWait;
       jobs.push(job);
-      execute(job);
+      if (job.state === 'error') continue; // continua no painel, com “Tentar de novo”
+      if (job.wait) {
+        if (Date.now() - job.wait.nudgeAt < WAIT_MAX) job.wait.nudgeAt = Math.max(job.wait.nudgeAt, Date.now() + rnd(20, 180) * 1000); // PC religado: não manda todos de uma vez
+        job.wait.checkAt = Date.now() + 20000; // a resposta pode ter chegado com a página fechada
+      }
+      job.back = true;
+      execute(job, 'auto');
     }
+    loaded = true;
+    saveJobs();
+    emit();
+    rescue().catch((e) => console.warn('[BatZap] busca de funis interrompidos', e));
   });
 
-  async function execute(job) {
+  /** Uma vez só: até a 2.15.2, uma queda de luz entre duas etapas apagava o envio. Acha esses leads pela conversa e os põe
+   *  no painel com “Tentar de novo”. Não continua sozinho: daqui não dá para saber se foi a queda ou você que parou. */
+  async function rescue() {
+    const st = await chrome.storage.local.get(['zf_rescued', 'zf_entered', 'zf_funnels', 'zf_settings']);
+    if (st.zf_rescued) return;
+    while (!(ZF.ctx.ready && ZF.ctx.injected)) await sleep(1000);
+    await sleep(30000); // as conversas ainda estão carregando
+    const list = Object.entries(st.zf_entered || {});
+    const first = list.length;
+    for (let i = 0; i < list.length; i++) {
+      const [id, e] = list[i];
+      if (!/@(lid|c\.us)$/.test(id)) continue;
+      const [f, from] = Object.entries(e.f).map(([k, t]) => [(st.zf_funnels || []).find((x) => x.id === k), t]).filter((x) => x[0]).sort((a, b) => b[1] - a[1])[0] || [];
+      if (!f || validate(f) || Date.now() - from > 2 * 86400000) continue;
+      try {
+        const msgs = await ZF.bridge.call('myMsgs', { chatId: id }, { timeout: 30000 });
+        const c = (await ZF.bridge.call('chat', { chatId: id })) || {}, phone = await ZF.bridge.call('phone', { chatId: id }).catch(() => '');
+        const target = { id, phone: phone || c.phone || '', title: c.title || (phone ? '+' + phone : 'Conversa'), given: c.given || '', isGroup: false };
+        if (jobs.some((j) => ZF.triggers.sameLead({ chatId: id, phone: target.phone }, j.target)) || (ZF.followup && ZF.followup.optout(id, target.phone))) continue;
+        const job = newJob(f, target, Object.assign({ presence: true, jitter: true, audioFile: true }, st.zf_settings || {}));
+        job.from = from;
+        const r = locate(job, msgs);
+        if (r.done >= job.total) continue; // chegou ao fim
+        Object.assign(job, { state: 'error', back: true, saved: Date.now(), done: r.done, index: Math.max(0, r.done - 1), mid: r.mid, status: 'Funil interrompido',
+          error: `${target.phone ? '+' + target.phone + ' · ' : ''}${r.done ? `Parou na etapa ${r.done} de ${job.total}` : 'Não encontrei nenhuma etapa enviada'}.${r.rest.length ? ' Há mensagens suas depois disso.' : ''} Confira a conversa: “Tentar de novo” continua da etapa ${r.done + 1}.` });
+        jobs.push(job);
+      } catch (err) { if (i < first) list.push(list[i]); console.warn('[BatZap] conversa não conferida', err); } // tenta mais uma vez, no fim da lista
+    }
+    emit();
+    saveJobs();
+    await chrome.storage.local.set({ zf_rescued: Date.now() });
+  }
+
+  async function execute(job, check) {
     try {
+      if (check) await recheck(job, check === 'auto');
       if (!job.wait && !(job.target.id && ZF.ctx.injected) && job.steps.slice(job.index, -1).some((s) => s.wait)) {
         throw new Error('Este funil espera a resposta do cliente e precisa do WhatsApp conectado. Aguarde carregar e tente de novo.');
       }
@@ -270,23 +377,29 @@
         job.index = i;
         job.state = 'running';
         emit();
-        if (job.done <= i) await runStep(job, job.steps[i]); // retomado após F5: a etapa já foi enviada
-        job.done = i + 1;
-        emit();
-        if (i < job.total - 1) {
+        if (job.done <= i) { // retomado após F5: a etapa já foi enviada
+          // nextAt: hora da etapa, gravada para continuar valendo depois de um F5 ou de uma queda de luz
+          if (job.nextAt && !(await waitMs(job, job.nextAt - Date.now(), (left) => { job.status = `Próxima etapa em ${left}s`; emit(); }))) throw stopErr();
+          while (offline()) {
+            job.status = 'Sem internet: esperando voltar…';
+            emit();
+            if (!(await waitMs(job, 2000))) throw stopErr();
+          }
+          job.nextAt = 0;
+          await runStep(job, job.steps[i]);
+          job.done = i + 1;
+          mark(job);
+          emit();
+        }
+        if (i < job.total - 1 && !job.nextAt) {
           if (job.steps[i].wait) {
             if (job.target.test) (job.notes = job.notes || []).push(`Etapa ${i + 1}: o teste não espera a resposta.`);
             else await waitReply(job, job.steps[i]);
           }
           let sec = Math.max(0, Number(job.steps[i].delay) || 0);
           if (job.settings.jitter && sec > 0) sec = clamp(sec * rnd(0.85, 1.25), 0, 900);
-          if (sec > 0) {
-            const ok = await waitMs(job, sec * 1000, (left) => {
-              job.status = `Próxima etapa em ${left}s`;
-              emit();
-            });
-            if (!ok) throw stopErr();
-          }
+          job.nextAt = Date.now() + sec * 1000;
+          mark(job);
         }
       }
       job.state = 'done';
@@ -306,7 +419,24 @@
       }
     }
     emit();
+    mark(job); // depois do emit: grava também o que os outros módulos anotaram no envio
   }
+
+  const newJob = (funnel, target, settings) => ({
+    id: ZF.store.uid(),
+    funnelName: funnel.name,
+    color: funnel.color,
+    target,
+    steps: slim(funnel.steps), // cópia: edições durante o envio não afetam o disparo
+    total: funnel.steps.length,
+    index: 0,
+    done: 0,
+    state: 'running',
+    status: 'Preparando…',
+    error: null,
+    stop: false,
+    settings: Object.assign({}, settings),
+  });
 
   const runner = {
     jobs,
@@ -322,27 +452,16 @@
     },
     isBusy: (chatId) => jobs.some((j) => j.target.id === chatId && (j.state === 'running')),
 
-    start(funnel, target, settings) {
+    /** wait: segundos até a primeira etapa. */
+    start(funnel, target, settings, wait = 0) {
       // follow-up programado pode sair enquanto outro funil só espera a resposta do lead
       if (target.id && jobs.some((j) => j.target.id === target.id && j.state === 'running' && !(target.plan && j.wait))) return null;
       try { ZF.triggers && ZF.triggers.markEntered(target, funnel.id); } catch (_) {} // envio manual, do celular ou por gatilho: o lead já entrou
-      const steps = structuredClone(funnel.steps); // cópia: edições durante o envio não afetam o disparo
-      const job = {
-        id: ZF.store.uid(),
-        funnelName: funnel.name,
-        color: funnel.color,
-        target,
-        steps,
-        total: steps.length,
-        index: 0,
-        done: 0,
-        state: 'running',
-        status: 'Preparando…',
-        error: null,
-        stop: false,
-        settings: Object.assign({}, settings),
-      };
+      const job = newJob(funnel, target, settings);
+      job.from = Date.now();
+      if (wait) job.nextAt = job.from + wait * 1000;
       jobs.push(job);
+      mark(job);
       emit();
       execute(job);
       return job;
@@ -350,6 +469,7 @@
     stop(job) {
       job.stop = true;
       job.status = 'Interrompendo…';
+      saveJobs(); // já: uma queda agora não pode ressuscitar o que você parou
       emit();
     },
     retry(job) {
@@ -358,13 +478,15 @@
       job.error = null;
       job.state = 'running';
       job.status = 'Tentando de novo…';
+      mark(job);
       emit();
-      execute(job);
+      execute(job, 'click');
     },
     dismiss(job) {
       const i = jobs.indexOf(job);
       if (i >= 0 && job.state !== 'running') {
         jobs.splice(i, 1);
+        saveJobs();
         emit();
       }
     },

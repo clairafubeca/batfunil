@@ -25,6 +25,7 @@
       isReady: !!(W && (W.isReady || (W.loader && W.loader.isReady))),
       isFullReady: !!(W && (W.isFullReady || (W.loader && W.loader.isFullReady))),
       mainReady: !!safe(() => W.conn.isMainReady(), false),
+      online: safe(() => W.conn.isOnline(), true) !== false,
       authenticated: !!safe(() => W.conn.isAuthenticated(), false),
       loader: safe(() => W.loader.loaderType || W.webpack.loaderType, ''),
       hasSend: !!(W && W.chat && typeof W.chat.sendFileMessage === 'function'),
@@ -62,6 +63,14 @@
     withTimeout(WPP.chat.sendFileMessage(chatId, fileOrData, Object.assign({ createChat: true, waitForAck: true }, opts)), ms, 'Tempo esgotado ao enviar ' + label);
 
   const KINDS = ['chat', 'image', 'video', 'ptt', 'audio', 'document', 'sticker', 'location', 'vcard', 'multi_vcard']; // mensagens de verdade, sem avisos do sistema
+  /** Mensagens de verdade da conversa, da mais antiga para a mais nova. */
+  async function history(chatId, count) {
+    // Junta as que estão na tela: valem mesmo se a busca no histórico falhar
+    const shown = safe(() => WPP.chat.get(chatId).msgs.getModelsArray(), []) || [];
+    const found = await WPP.chat.getMessages(chatId, { count }).catch(() => WPP.chat.getMessages(chatId, { count: 60 })).catch((e) => { if (!shown.length) throw e; return []; });
+    const ms = [...new Map([...(found || []), ...shown].filter((x) => x && x.id).map((x) => [String(x.id._serialized || x.id), x])).values()];
+    return ms.filter((x) => KINDS.includes(x.type)).sort((a, b) => a.t - b.t);
+  }
   const handlers = {
     // Estado geral + conversa ativa (chamado a cada ~700 ms pela UI)
     async poll() {
@@ -101,11 +110,21 @@
     /** Mensagens do lead nesta conversa, da mais antiga para a mais nova: [{ t, body }] (body vazio em mídia sem legenda). */
     async leadMsgs({ chatId, all }) {
       need();
-      // all: tudo o que o WhatsApp Web já baixou neste PC. Junta as que estão na tela: valem mesmo se a busca no histórico falhar
-      const shown = safe(() => WPP.chat.get(chatId).msgs.getModelsArray(), []) || [];
-      const found = await WPP.chat.getMessages(chatId, { count: all ? -1 : 60 }).catch(() => WPP.chat.getMessages(chatId, { count: 60 })).catch((e) => { if (!shown.length) throw e; return []; });
-      const ms = [...new Map([...(found || []), ...shown].filter((x) => x && x.id).map((x) => [String(x.id._serialized || x.id), x])).values()];
-      return ms.filter((x) => x.id && !x.id.fromMe && KINDS.includes(x.type)).sort((a, b) => a.t - b.t).map((x) => ({ t: Number(x.t) || 0, body: String((x.type === 'chat' ? x.body : x.caption) || '') }));
+      const ms = await history(chatId, all ? -1 : 60); // all: tudo o que o WhatsApp Web já baixou neste PC
+      return ms.filter((x) => !x.id.fromMe).map((x) => ({ t: Number(x.t) || 0, body: String((x.type === 'chat' ? x.body : x.caption) || '') }));
+    },
+
+    /** Minhas mensagens nesta conversa, da mais antiga para a mais nova (as que falharam não contam). */
+    async myMsgs({ chatId }) {
+      need();
+      const ms = await history(chatId, 300);
+      if (!ms.length) throw new Error('A conversa ainda não carregou'); // vazio não quer dizer “nada foi enviado”
+      return ms.filter((x) => x.id.fromMe && !(x.ack < 0)).map((x) => ({ id: String(x.id._serialized || x.id), t: Number(x.t) || 0, type: x.type, body: String((x.type === 'chat' ? x.body : x.caption) || ''), dur: Number(x.duration) || 0 }));
+    },
+
+    async chat({ chatId }) {
+      need();
+      return chatInfo(WPP.chat.get(chatId));
     },
 
     async phone({ chatId }) {

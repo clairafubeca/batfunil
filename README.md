@@ -19,7 +19,7 @@ Você pode trocar de conversa e disparar outro funil enquanto o primeiro ainda e
 Entre duas etapas, escolha quando a próxima sai: **Seguir pelo tempo**, **Só se responder qualquer coisa** ou **Só se responder algo específico** (palavras separadas por vírgula; ignora maiúsculas e acentos).
 - **Se ele não responder:** monte quantos follow-ups quiser para aquela etapa (mensagem, imagem, vídeo ou áudio), cada um com o seu tempo em minutos, horas ou dias. O tempo conta da mensagem anterior. Funis antigos continuam com o “?” após 5 minutos, agora editável.
 - Param assim que o lead responde. Os de 1 hora ou mais só saem no horário definido em *Follow-ups → Etapas*. Depois do último, espera mais 48 h e encerra.
-- Depois da resposta, ainda conta o tempo de “Aguardar”. A espera sobrevive a um F5.
+- Depois da resposta, ainda conta o tempo de “Aguardar”. O funil inteiro sobrevive a um F5 ou a uma queda de luz: ao voltar, a extensão confere na conversa até onde ele foi e continua dali.
 - *Testar comigo* não espera a resposta.
 
 ### Variáveis nos textos e legendas

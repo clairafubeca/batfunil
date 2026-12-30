@@ -100,12 +100,11 @@
   }
 
   /* ---- envios: registra quando um funil começa/termina ---- */
-  const lastState = new Map();
   const runRefs = new Map(); // id do job -> id do comando do celular (para confirmar o resultado)
   ZF.runner.onChange(() => {
     for (const j of ZF.runner.jobs) {
-      if (lastState.get(j.id) === j.state) continue;
-      lastState.set(j.id, j.state);
+      if (j.noted === j.state) continue;
+      j.noted = j.state; // fica no envio, que é gravado: um F5 não avisa a mesma falha de novo
       const who = j.target.title || 'Conversa';
       const ref = runRefs.get(j.id);
       if (ref && ['done', 'error', 'stopped'].includes(j.state)) {

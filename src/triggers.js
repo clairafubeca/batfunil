@@ -160,19 +160,17 @@
     await mark(log, chatId, rule.id); // marca já: evita disparo duplicado durante o atraso
     const lead = { id: chatId, phone: b.phone };
     markEntered(lead, rule.funnelId);
-    setTimeout(async () => {
-      if (!cfg.enabled) return unmarkEntered(lead, rule.funnelId);
-      const st = await chrome.storage.local.get(['zf_funnels', 'zf_settings']);
-      const f = (st.zf_funnels || []).find((x) => x.id === rule.funnelId);
-      if (!f || ZF.runner.validate(f)) return unmarkEntered(lead, rule.funnelId);
-      const settings = Object.assign({ presence: true, jitter: true, audioFile: true }, st.zf_settings || {});
-      const target = { id: chatId, phone: b.phone || '', title: b.name || (b.phone ? '+' + b.phone : 'Conversa'), given: b.name || '', isGroup: false };
-      if (!ZF.runner.start(f, target, settings)) unmarkEntered(lead, rule.funnelId);
-      else {
-        ZF.diag.lastTrigger = `${new Date().toLocaleTimeString()} — "${f.name}" para ${target.title}`;
-        if (ZF.remote) ZF.remote.note({ k: 'trigger', title: `${f.name} → ${target.title}`, detail: rule.any ? 'Qualquer mensagem' : 'Palavra-chave' });
-      }
-    }, rnd(cfg.delayMin, cfg.delayMax) * 1000);
+    const st = await chrome.storage.local.get(['zf_funnels', 'zf_settings']);
+    const f = (st.zf_funnels || []).find((x) => x.id === rule.funnelId);
+    if (!f || ZF.runner.validate(f)) return unmarkEntered(lead, rule.funnelId);
+    const settings = Object.assign({ presence: true, jitter: true, audioFile: true }, st.zf_settings || {});
+    const target = { id: chatId, phone: b.phone || '', title: b.name || (b.phone ? '+' + b.phone : 'Conversa'), given: b.name || '', isGroup: false };
+    // o atraso fica dentro do envio, que é gravado: uma queda de luz nesses segundos não perde o lead
+    if (!ZF.runner.start(f, target, settings, rnd(cfg.delayMin, cfg.delayMax))) unmarkEntered(lead, rule.funnelId);
+    else {
+      ZF.diag.lastTrigger = `${new Date().toLocaleTimeString()} — "${f.name}" para ${target.title}`;
+      if (ZF.remote) ZF.remote.note({ k: 'trigger', title: `${f.name} → ${target.title}`, detail: rule.any ? 'Qualquer mensagem' : 'Palavra-chave' });
+    }
   }
 
   /* ---------- Remarketing: quem recebeu o funil e ficou em silêncio ---------- */
