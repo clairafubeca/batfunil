@@ -5,7 +5,7 @@
   const K = 'zf_plans';
   const LATE = 12 * 3600000; // PC desligado por mais tempo que isso: não manda fora de contexto
   /* { id, chatId, phone, name, given, at, made, seen: hora da última mensagem do lead ao programar, stopOnReply,
-   *   steps: etapas iguais às de um funil, st: on|sending|done|replied|late|paused|error|optout, err, cmd } */
+   *   steps: etapas iguais às de um funil, flow e title: disparo automático de onde veio (se veio de um), st: on|sending|done|replied|late|paused|error|optout, err, cmd } */
   let db = [];
   let ready = false;
   const subs = new Set();
@@ -16,7 +16,7 @@
   /** Manda ao painel tudo o que está programado para este lead, e o nome do cônjuge. */
   function publish(id, phone) {
     if (!ZF.remote || /@g\.us$/.test(id)) return;
-    const plans = of(id, phone).slice(-20).map((p) => ({ id: p.id, at: p.at, stopOnReply: p.stopOnReply, st: p.st, err: p.err || '', steps: p.steps.map((s) => ({ id: s.id, type: s.type, text: s.text || '', delay: s.delay || 0, file: s.media ? s.media.name : '' })) }));
+    const plans = of(id, phone).slice(-20).map((p) => ({ id: p.id, at: p.at, stopOnReply: p.stopOnReply, st: p.st, err: p.err || '', flow: p.flow, title: p.title, steps: p.steps.map((s) => ({ id: s.id, type: s.type, text: s.text || '', delay: s.delay || 0, file: s.media ? s.media.name : '' })) }));
     ZF.remote.note({ k: 'fu', chatId: id, phone: phone || '', plans, conjuge: ZF.vars.get(id, phone) });
   }
   const changed = (p) => { subs.forEach((f) => f()); publish(p.chatId, p.phone); return save(); };
@@ -31,10 +31,32 @@
     const i = db.findIndex((x) => x.id === p.id);
     if (i >= 0 && ['sending', 'done'].includes(db[i].st)) throw new Error('Este follow-up já foi enviado');
     if (ZF.followup.optout(p.chatId, p.phone)) throw new Error('Este contato está em “não contactar”');
+    if (p.flow && active(p.flow, p.chatId, p.phone, p.id)) throw new Error(`“${p.title}” já está programado para este lead`);
     Object.assign(p, { st: 'on', err: '' });
     ZF.runner.jobs.filter((j) => j.target.plan === p.id && j.state === 'error').forEach(ZF.runner.dismiss); // “Tentar de novo” da versão antiga mandaria em dobro
     if (i >= 0) db[i] = p; else db.push(p);
     await changed(p);
+  }
+  const active = (flow, id, phone, except) => of(id, phone).find((p) => p.flow === flow && p.id !== except && ['on', 'sending'].includes(p.st));
+
+  /* ---------- disparos automáticos (Entrega, Upsell…): um toque na conversa programa uma cópia do fluxo ---------- */
+  /** N dias depois, no horário do fluxo. Se a hora de hoje já passou, fica para amanhã. */
+  function atOf(w) {
+    const now = new Date(), x = new Date(now), [h, m] = w.h.split(':');
+    x.setDate(x.getDate() + w.d);
+    x.setHours(h, m, 0, 0);
+    if (x <= now) x.setDate(x.getDate() + 1);
+    return x.getTime();
+  }
+  /** Cópia com ids novos: mudar o fluxo depois não mexe no que já está programado. */
+  const planFrom = (f, lead) => ({ id: ZF.store.uid(), chatId: lead.chatId, phone: lead.phone || '', name: lead.name || '', given: lead.given || '', at: atOf(f.when), made: Date.now(), stopOnReply: f.when.stop, flow: f.id, title: f.name,
+    steps: structuredClone(f.steps).map((s) => { [s, ...(s.nudges || [])].forEach((x) => (x.id = ZF.store.uid())); return s; }) });
+  async function flow(f, lead) {
+    const err = ZF.runner.validate(f);
+    if (err) throw new Error(err);
+    const p = planFrom(f, lead);
+    await put(p);
+    return p;
   }
   function remove(id) {
     const p = db.find((x) => x.id === id);
@@ -66,7 +88,7 @@
         if (!db.includes(p)) continue;
         // rmk: não entra no remarketing
         const target = { id: p.chatId, phone: p.phone, title: p.name || (p.phone ? '+' + p.phone : 'Conversa'), given: p.given, isGroup: false, rmk: true, plan: p.id };
-        if (ZF.runner.start({ id: 'plan', name: 'Follow-up programado', color: '#ff9f0a', steps: p.steps }, target, cfg)) return;
+        if (ZF.runner.start({ id: 'plan', name: p.title || 'Follow-up programado', color: '#ff9f0a', steps: p.steps }, target, cfg)) return;
         p.st = 'on'; // um funil começou neste instante
         await quiet(p);
       }
@@ -109,7 +131,7 @@
     setTimeout(() => db.filter((p) => ['on', 'error'].includes(p.st)).forEach((p) => publish(p.chatId, p.phone)), 5000); // depois que a conexão com o painel carregar
   });
 
-  /* ---------- comandos do painel ({ id, t, op: save|del|var|scan, ... }) ---------- */
+  /* ---------- comandos do painel ({ id, t, op: save|flow|del|var|scan, ... }) ---------- */
   /** Erro de rede é lançado (o servidor entrega o comando de novo); qualquer outro problema aparece no follow-up. */
   async function apply(c, getFile) {
     if (!ready) throw new Error('carregando');
@@ -120,6 +142,15 @@
       return void publish(c.chatId, c.phone);
     }
     if (c.op === 'del') { remove(c.planId); return void publish(c.chatId, c.phone); }
+    if (c.op === 'flow') {
+      if (db.some((x) => x.id === c.planId)) return void publish(c.chatId, c.phone);
+      const f = ((await chrome.storage.local.get('zf_funnels')).zf_funnels || []).find((x) => x.id === c.funnelId && x.when);
+      const p = Object.assign(planFrom(f || { id: c.funnelId, name: c.title, steps: [], when: { d: 0, h: '0:0', stop: false } }, { chatId: c.chatId, phone: c.phone, name: c.name, given: c.name }), { id: c.planId, at: c.at, made: c.t });
+      const err = f ? ZF.runner.validate(f) : 'este disparo não existe mais no PC';
+      if (!err) try { return await put(p); } catch (e) { return fail(p, e.message); }
+      if (!p.steps.length) p.steps = [{ id: ZF.store.uid(), type: 'text', text: '', delay: 0 }]; // as telas mostram a primeira mensagem
+      return fail(p, err);
+    }
     const old = db.find((x) => x.id === c.plan.id);
     if (old && (old.cmd === c.id || ['sending', 'done'].includes(old.st))) return void publish(c.chatId, c.phone);
     let err = '';
@@ -135,10 +166,14 @@
       }
       steps.push(step);
     }
-    const p = { id: c.plan.id, cmd: c.id, chatId: c.chatId, phone: c.phone, name: c.name, given: c.name, at: c.plan.at, made: c.t, stopOnReply: c.plan.stopOnReply, steps };
+    const p = { id: c.plan.id, cmd: c.id, chatId: c.chatId, phone: c.phone, name: c.name, given: c.name, at: c.plan.at, made: c.t, stopOnReply: c.plan.stopOnReply, flow: old && old.flow, title: old && old.title, steps };
     err = err || ZF.runner.validate(p) || '';
     if (!err) try { return await put(p); } catch (e) { err = e.message; }
-    if (old) db.splice(db.indexOf(old), 1);
+    await fail(p, err);
+  }
+  /** O follow-up do painel que não pôde ser programado fica na lista, com o motivo. */
+  async function fail(p, err) {
+    db = db.filter((x) => x.id !== p.id);
     db.push(Object.assign(p, { seen: 0, st: 'error', err }));
     await changed(p);
   }
@@ -162,7 +197,7 @@
       const open = () => (['sending', 'done'].includes(p.st) ? toast('Este já foi enviado') : edit(structuredClone(p)));
       return h('div', { class: 'row lead' },
         h('button', { class: 'lead-open', onclick: open }, h('span', { class: 'sico ' + s.type }, ic(ICON[s.type])),
-          h('span', { class: 'meta' }, h('span', { class: 't' }, who ? `${p.name || '+' + p.phone}` : when(p.at)), h('span', { class: 's' }, (who ? when(p.at) + ' · ' : '') + (text || LABEL[s.type]) + more), h('span', { class: 's st-' + p.st }, status(p)))),
+          h('span', { class: 'meta' }, h('span', { class: 't' }, who ? `${p.name || '+' + p.phone}` : (p.title ? p.title + ' · ' : '') + when(p.at)), h('span', { class: 's' }, (who ? (p.title ? p.title + ' · ' : '') + when(p.at) + ' · ' : '') + (text || LABEL[s.type]) + more), h('span', { class: 's st-' + p.st }, status(p)))),
         h('button', { class: 'ibtn sm', title: 'Excluir', 'aria-label': 'Excluir follow-up', onclick: async () => {
           if (['on', 'sending', 'paused'].includes(p.st) && !(await confirmDialog({ title: 'Excluir este follow-up?', message: 'Ele não será enviado.', ok: 'Excluir', danger: true }))) return;
           remove(p.id);
@@ -206,5 +241,5 @@
     return el;
   };
 
-  ZF.plans = { has: (id, phone) => db.some(same(id, phone)), pending: (id, phone) => of(id, phone).filter((p) => p.st === 'on').length, put, remove, tick, apply, when, onChange: (f) => subs.add(f), get db() { return db; } };
+  ZF.plans = { has: (id, phone) => db.some(same(id, phone)), pending: (id, phone) => of(id, phone).filter((p) => p.st === 'on').length, put, flow, active, atOf, remove, tick, apply, when, onChange: (f) => subs.add(f), get db() { return db; } };
 })();

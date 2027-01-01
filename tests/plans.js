@@ -78,6 +78,25 @@ const cases = {
     await x.P.apply({ ...cmd, id: 'c3', plan: { ...cmd.plan, id: 'p3', steps: [{ id: 'z', type: 'image', text: '', up: { id: 'u' } }] } }, async () => null); assert.equal(x.st('p3'), 'error'); assert.match(x.P.db.find((p) => p.id === 'p3').err, /expirou/);
     await x.P.apply({ id: 'c4', op: 'del', planId: 'p3', ...LEAD }); assert.equal(x.st('p3'), undefined); await x.P.apply({ id: 'c5', op: 'var', v: 'Rui', ...LEAD }); assert.equal(x.w.ZF.vars.get(LEAD.chatId), 'Rui');
   },
+  async disparoAutomatico() {
+    const T = NOW + 10 * H, x = await boot({}, T), S = x.w.ZF.store, ent = async () => (await S.load()).funnels.find((f) => f.name === 'Entrega');
+    x.db.zf_funnels = [{ id: 'f1', name: 'Antigo', steps: [] }]; const a = (await S.load()).funnels, b = (await S.load()).funnels;
+    assert.deepEqual(a.map((f) => f.name), ['Antigo', 'Entrega', 'Upsell'], 'entram no fim, sem mexer nos funis'); assert.deepEqual(b.map((f) => f.id), a.map((f) => f.id), 'uma vez só');
+    await assert.rejects(x.P.flow(a[1], LEAD), /não tem etapas/);
+    const d = new Date(T - 60000), hh = `${d.getHours()}:${d.getMinutes()}`; assert.equal(x.P.atOf({ d: 0, h: hh }), T - 60000 + 24 * H, 'hora que já passou: amanhã'); assert.equal(x.P.atOf({ d: 2, h: hh }), T - 60000 + 48 * H);
+    const f = a[1]; f.when = { d: 1, h: hh, stop: false }; await S.putMedia('foto', new Blob(['abc']));
+    f.steps = [{ id: 's', type: 'text', text: 'Chegou, {nome}?', delay: 0, wait: 'any', nudges: [{ id: 'n', n: 1, u: 'd', type: 'text', text: '?' }] }, { id: 't', type: 'image', text: 'guia', media: { id: 'foto', name: 'f.jpg' } }];
+    await S.saveFunnels(a); const r = await Promise.allSettled([x.P.flow(f, LEAD), x.P.flow(f, LEAD)]); assert.deepEqual(r.map((y) => y.status).sort(), ['fulfilled', 'rejected'], 'toque duplo programa uma vez'); assert.equal(x.P.db.length, 1);
+    const p = x.P.db[0]; assert(p.steps[0].id !== 's' && p.steps[0].nudges[0].id !== 'n' && p.steps[0].wait === 'any' && p.steps[1].media.id === 'foto'); f.steps[0].text = 'mudou';
+    x.box.now += 60000; x.msg('obrigada'); assert.equal(p.st, 'on', 'resposta antes da data não cancela a entrega');
+    await x.P.apply({ id: 'e1', t: T, op: 'save', ...LEAD, plan: { id: p.id, at: p.at, stopOnReply: false, steps: p.steps.map(({ id, type, text, delay }) => ({ id, type, text, delay })) } }); const q = x.P.db[0]; assert(q.flow === f.id && q.title === 'Entrega' && q.steps[0].wait === 'any' && q.steps[1].media, 'editar no painel mantém o fluxo');
+    x.box.now = q.at; await x.P.tick(); await sleep(60); assert.deepEqual(x.sent, ['Chegou, Ana?'], 'espera a resposta entre as etapas'); assert.equal(x.w.ZF.runner.jobs[0].funnelName, 'Entrega');
+    x.box.now += 1000; x.msg('sim'); await sleep(200); assert.deepEqual(x.sent, ['Chegou, Ana?', 'image:guia']); assert.equal(q.st, 'done');
+    // painel
+    const c = { id: 'c1', t: x.box.now, op: 'flow', planId: 'plano01', funnelId: f.id, title: 'Entrega', at: x.box.now + H, ...LEAD }; await x.P.apply(c); await x.P.apply(c); assert.equal(x.st('plano01'), 'on'); assert.equal(x.P.db.length, 2);
+    await x.P.apply({ ...c, planId: 'plano02' }); assert.equal(x.st('plano02'), 'error'); assert.match(x.P.db.find((y) => y.id === 'plano02').err, /já está programado/);
+    await x.P.apply({ ...c, planId: 'plano03', funnelId: 'sumiu' }); await x.P.apply({ ...c, planId: 'plano04', funnelId: a[2].id }); for (const id of ['plano03', 'plano04']) { assert.equal(x.st(id), 'error'); assert.equal(x.P.db.find((y) => y.id === id).steps.length, 1); }
+  },
   async limpeza() { const x = await boot({ zf_m_velho: { d: 'data:,', t: '' } }); await x.w.ZF.store.gc([]); assert(!('zf_m_velho' in x.db), 'arquivo sem uso é apagado'); },
 };
 Promise.all(Object.entries(cases).map(([n, f]) => f().then(() => null, (e) => `${n}: ${e.stack}`))).then((r) => {

@@ -127,7 +127,7 @@
       wpp: !!ZF.ctx.ready,
       triggers: !!(ZF.triggers && ZF.triggers.enabled()),
       rmk: ZF.triggers ? ZF.triggers.rmkCount() : 0,
-      funnels: (st.zf_funnels || []).map((f) => ({ id: f.id, name: f.name, color: f.color, steps: f.steps.length })),
+      funnels: (st.zf_funnels || []).map((f) => ({ id: f.id, name: f.name, color: f.color, steps: f.steps.length, when: f.when })),
       jobs: ZF.runner.jobs.slice(-5).map((j) => ({ who: j.target.title || 'Conversa', funnel: j.funnelName, state: j.state, status: j.status, done: j.done, total: j.total })),
     };
   }

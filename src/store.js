@@ -44,6 +44,8 @@
     uid,
     COLORS,
     defaultFunnels,
+    /** Disparo automático: um funil com data. when: { d: dias depois do toque, h: horário, stop: cancela se o lead responder antes } */
+    autoFunnel: (name, color) => ({ id: uid(), name, color, steps: [], when: { d: 1, h: '09:00', stop: false } }),
 
     async load() {
       const r = await chrome.storage.local.get([K_FUNNELS, K_SETTINGS]);
@@ -51,7 +53,9 @@
       const fresh = !funnels;
       if (!funnels) funnels = defaultFunnels();
       const settings = Object.assign({}, DEFAULT_SETTINGS, r[K_SETTINGS] || {});
-      if (fresh) await chrome.storage.local.set({ [K_FUNNELS]: funnels });
+      const auto = funnels.some((f) => f.when);
+      if (!auto) for (const [i, name] of ['Entrega', 'Upsell'].entries()) funnels.push(store.autoFunnel(name, COLORS[i + 1])); // no fim da lista: não muda os atalhos
+      if (fresh || !auto) await chrome.storage.local.set({ [K_FUNNELS]: funnels });
       return { funnels, settings, fresh };
     },
     saveFunnels: (f) => chrome.storage.local.set({ [K_FUNNELS]: f }),

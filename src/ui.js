@@ -39,6 +39,7 @@
     x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4M9 15.2l2.2 2 3.8-4"/>',
     send: '<path d="M20.5 3.5 10 14M20.5 3.5 14 20.5l-4-6.5-6.5-4z"/>',
     copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.5"/><path d="M15.5 8.5V7A2.5 2.5 0 0 0 13 4.5H7A2.5 2.5 0 0 0 4.5 7v6A2.5 2.5 0 0 0 7 15.5h1.5"/>',
     up: '<path d="m6.5 14.5 5.5-5.5 5.5 5.5"/>',
@@ -87,11 +88,14 @@
   const launcher = h('button', { class: 'launcher', title: 'Abrir BatZap', 'aria-label': 'Abrir BatZap', onclick: () => setOpen(true) }, ic('bat'), h('span', { class: 'ldot' }));
   // follow-up da conversa aberta, sempre à vista ao lado do chat
   const fuBtn = h('button', { class: 'launcher fu', hidden: true, onclick: () => { setOpen(true); if (S.screen !== 'plan') go('plans', { dir: 'fwd' }); } }, ic('clock'), h('span', { class: 'fn' }));
+  // disparos automáticos da conversa aberta: abre a lista, um toque programa
+  const autoBtn = h('button', { class: 'launcher au', hidden: true, title: 'Disparos automáticos', 'aria-label': 'Disparos automáticos', onclick: openAutos }, ic('cal'));
+  const autosEl = h('div', { class: 'autos', popover: 'auto', role: 'dialog', 'aria-label': 'Disparos automáticos' });
   const bodyEl = h('div', { class: 'body' });
   const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'BatZap' }, bodyEl);
   const dockEl = h('div', { class: 'dock' });
   const toastsEl = h('div', { class: 'toasts' });
-  root.append(h('style', {}, ZF.css), launcher, fuBtn, sheet, dockEl, toastsEl);
+  root.append(h('style', {}, ZF.css), launcher, fuBtn, autoBtn, autosEl, sheet, dockEl, toastsEl);
 
   function applyTheme() {
     const d = document.documentElement;
@@ -216,6 +220,8 @@
     }
     const lead = chat && chat.id && !chat.isGroup, n = lead ? ZF.plans.pending(chat.id, chat.phone) : 0;
     fuBtn.hidden = S.open || !lead;
+    autoBtn.hidden = fuBtn.hidden || !S.funnels.some((f) => f.when);
+    if (autosEl.dataset.chat !== (lead ? chat.id : '')) autosEl.hidePopover(); // trocou de conversa: a lista era de outro lead
     fuBtn.title = lead ? `Follow-up de ${chat.title || 'este lead'}${n ? ` · ${plural(n, 'programado', 'programados')}` : ''}` : '';
     fuBtn.setAttribute('aria-label', fuBtn.title);
     fuBtn.querySelector('.fn').textContent = n || '';
@@ -228,6 +234,30 @@
     });
     const diag = root.querySelector('[data-diag]');
     if (diag) renderDiag(diag);
+  }
+
+  /* ============================== Disparos automáticos da conversa ============================== */
+  const whenText = (w) => `${w.d ? plural(w.d, 'dia', 'dias') + ' depois' : 'No mesmo dia'}, às ${w.h}`;
+  async function openAutos() {
+    while (polling) await new Promise((r) => setTimeout(r, 50));
+    await poll(); // a conversa guardada pode ter até 3 s: sem isto, daria para programar para o lead anterior
+    if (autoBtn.hidden) return;
+    drawAutos();
+    autosEl.showPopover();
+  }
+  function drawAutos() {
+    const c = ZF.ctx.chat, lead = { chatId: c.id, phone: c.phone, name: c.title, given: c.given };
+    autosEl.dataset.chat = c.id;
+    autosEl.replaceChildren(h('div', { class: 'gtitle' }, `Programar para ${c.title || 'este lead'}`), ...S.funnels.filter((f) => f.when).map((f) => {
+      const p = ZF.plans.active(f.id, c.id, c.phone), err = runner.validate(f);
+      const run = async (e) => {
+        if (err) { autosEl.hidePopover(); setOpen(true); go('edit', { id: f.id, dir: 'fwd' }); return f.steps.length ? toast(err, 'err') : undefined; }
+        e.currentTarget.disabled = true; // toque duplo
+        try { toast(`Programado: ${f.name}, ${ZF.plans.when((await ZF.plans.flow(f, lead)).at).toLowerCase()}`); autosEl.hidePopover(); } catch (x) { toast(x.message, 'err'); drawAutos(); }
+      };
+      return h('button', { class: 'row', disabled: !!p, onclick: run }, h('span', { class: 'fi', style: `--c:${f.color}` }, ic('cal')),
+        h('span', { class: 'meta' }, h('span', { class: 't' }, f.name || 'Sem nome'), h('span', { class: 's' }, p ? `Já programado: ${ZF.plans.when(p.at).toLowerCase()}` : !f.steps.length ? 'Vazio · toque para montar' : err ? 'Incompleto · toque para ajustar' : ZF.plans.when(ZF.plans.atOf(f.when)))));
+    }));
   }
 
   /* ============================== Dock de envios ============================== */
@@ -370,7 +400,7 @@
     if (c.image) parts.push(plural(c.image, 'imagem', 'imagens'));
     if (c.video) parts.push(plural(c.video, 'vídeo', 'vídeos'));
     if (c.audio) parts.push(plural(c.audio, 'áudio', 'áudios'));
-    return parts.join(', ') + ' · ~' + fmtSec(Math.round(sec));
+    return (f.when ? whenText(f.when) + ' · ' : '') + parts.join(', ') + ' · ~' + fmtSec(Math.round(sec));
   }
 
   function funnelRow(f, i) {
@@ -379,18 +409,18 @@
     return h(
       'div',
       { class: 'row funnel', role: 'button', tabindex: 0, onclick: (e) => !e.target.closest('button') && open(), onkeydown: (e) => e.key === 'Enter' && !e.target.closest('button') && open() },
-      h('div', { class: 'fi', style: `--c:${f.color}` }, ic(f.steps.length ? 'bolt' : 'plus')),
+      h('div', { class: 'fi', style: `--c:${f.color}` }, ic(!f.steps.length ? 'plus' : f.when ? 'cal' : 'bolt')),
       h('div', { class: 'meta' }, h('div', { class: 't' }, f.name || 'Sem nome'), h('div', { class: 's' }, summary(f))),
-      f.steps.length ? h('button', { class: 'pill', 'data-send': '', 'data-t': hint, title: hint, onclick: () => onSend(f) }, 'Enviar') : h('button', { class: 'pill sec', onclick: open }, 'Montar'),
+      f.steps.length && !f.when ? h('button', { class: 'pill', 'data-send': '', 'data-t': hint, title: hint, onclick: () => onSend(f) }, 'Enviar') : h('button', { class: 'pill sec', onclick: open }, f.steps.length ? 'Editar' : 'Montar'), // com data: “Enviar” aqui sairia na hora
       h('span', { class: 'chev' }, ic('chevR'))
     );
   }
 
   function homeScreen() {
     const chip = h('div', { class: 'chip', 'data-chip': '' }, h('span', { class: 'dot' }), h('span', { class: 'n' }, ''));
-    const newFunnel = () => {
-      const n = S.funnels.length + 1;
-      const f = { id: store.uid(), name: 'Funil ' + n, color: store.COLORS[(n - 1) % store.COLORS.length], steps: [] };
+    const newFunnel = (auto) => {
+      const n = S.funnels.length + 1, color = store.COLORS[(n - 1) % store.COLORS.length];
+      const f = auto ? store.autoFunnel('Novo disparo', color) : { id: store.uid(), name: 'Funil ' + n, color, steps: [] };
       S.funnels.push(f);
       store.saveFunnels(S.funnels);
       go('edit', { id: f.id, dir: 'fwd' });
@@ -405,9 +435,12 @@
           h('ol', {}, h('li', {}, 'Toque em um funil e adicione as etapas.'), h('li', {}, 'Use “Testar comigo” para conferir o resultado.'), h('li', {}, 'Abra uma conversa e toque em Enviar.')),
           h('button', { class: 'pill', onclick: () => { S.settings.onboarded = true; store.saveSettings(S.settings); render(); } }, 'Entendi')
         );
-    const list = S.funnels.length
-      ? h('div', { class: 'group' }, S.funnels.map(funnelRow), h('button', { class: 'row addrow', onclick: newFunnel }, ic('plus'), 'Novo funil'))
-      : h('div', { class: 'group' }, h('button', { class: 'row addrow', onclick: newFunnel }, ic('plus'), 'Criar o primeiro funil'));
+    const rows = (auto) => S.funnels.map((f, i) => !f.when === !auto && funnelRow(f, i)); // o índice da lista inteira é o do atalho
+    const list = [
+      h('div', { class: 'group' }, rows(false), h('button', { class: 'row addrow', onclick: () => newFunnel(false) }, ic('plus'), 'Novo funil')),
+      h('div', { class: 'gtitle' }, 'Disparos automáticos'),
+      h('div', { class: 'group' }, rows(true), h('button', { class: 'row addrow', onclick: () => newFunnel(true) }, ic('plus'), 'Novo disparo')),
+    ];
     return h(
       'div',
       { class: 'screen' },
@@ -736,8 +769,20 @@
 
     const colors = h('div', { class: 'colors', role: 'group', 'aria-label': 'Cor do funil' }, store.COLORS.map((c) => h('button', { class: 'cdot', style: `--c:${c}`, 'aria-label': 'Cor ' + c, 'aria-pressed': String(f.color === c), onclick: () => { f.color = c; touch(); colors.querySelectorAll('.cdot').forEach((b) => b.setAttribute('aria-pressed', String(b.style.getPropertyValue('--c') === c))); } })));
 
+    const whenCard = () => {
+      const w = f.when;
+      const sw = h('button', { class: 'sw', role: 'switch', 'aria-checked': String(w.stop), 'aria-label': 'Cancelar se ele responder antes', onclick: () => { w.stop = !w.stop; sw.setAttribute('aria-checked', String(w.stop)); touch(); } });
+      return h('div', { class: 'group', style: 'margin-bottom:12px' },
+        h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Quando enviar'), h('small', {}, 'Conta do dia em que você tocar no botão da conversa. Horário deste computador.'))),
+        h('div', { class: 'row quick' },
+          h('input', { class: 'fld', type: 'number', min: 0, max: 365, value: w.d, 'aria-label': 'Dias depois', oninput: (e) => { w.d = Math.min(365, Math.max(0, Math.floor(Number(e.target.value)) || 0)); touch(); } }), 'dias depois, às',
+          h('input', { class: 'fld', type: 'time', value: w.h, 'aria-label': 'Horário', onchange: (e) => { if (e.target.value) { w.h = e.target.value; touch(); } } })),
+        h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Cancelar se ele responder antes')), sw));
+    };
+
     renderSteps();
     if (plan) return planEditor(plan, touch, scrollEl, [stepsEl, addEl]);
+    if (f.when) scrollEl.append(whenCard());
     scrollEl.append(
       stepsEl,
       addEl,
@@ -848,7 +893,8 @@
         JSON.parse(text);
         const ok = await confirmDialog({ title: 'Importar backup?', message: 'Isso substitui os funis atuais. Se o backup tiver gatilhos, conexão com o celular ou follow-ups, eles também substituem os atuais. Quem está em “não contactar” continua assim.', ok: 'Importar', danger: true });
         if (!ok) return;
-        S.funnels = await store.importAll(text);
+        await store.importAll(text);
+        S.funnels = (await store.load()).funnels; // backup antigo não tem os disparos automáticos
         if (store.lastImportHadExtra) { toast('Backup importado. Recarregando…'); setTimeout(() => location.reload(), 900); return; } // gatilhos/conexão restaurados: recarrega para valerem
         toast('Backup importado');
         go('home', { dir: 'back' });
@@ -903,7 +949,7 @@
       }
       if (S.settings.shortcuts && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
         const f = S.funnels[Number(e.code.slice(5)) - 1];
-        if (!f) return;
+        if (!f || f.when) return; // disparo com data não sai na hora por atalho
         e.preventDefault();
         e.stopPropagation();
         onSend(f);

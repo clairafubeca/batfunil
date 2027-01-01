@@ -43,6 +43,13 @@ Com a conversa aberta, toque no relógio na borda direita (o número mostra quan
 - Sai na hora escolhida, mesmo de madrugada. Se o PC ficar mais de 12 h desligado depois da hora, não envia e avisa.
 - Pelo celular, arquivos de até 16 MB; o PC precisa ligar em até 3 dias para recebê-los.
 
+## Disparos automáticos: Entrega, Upsell… (novo)
+Com a conversa aberta, toque no calendário na borda direita e escolha o disparo: ele fica programado para aquele lead, na data do fluxo. No painel do celular, é o calendário ao lado do campo de mensagem.
+- **Montar:** na tela inicial, em *Disparos automáticos*, abra *Entrega* ou *Upsell* (vêm vazios) e monte as etapas como num funil: texto, imagem, vídeo, áudio e espera por resposta. Em *Quando enviar*, defina quantos dias depois do toque e o horário. *Novo disparo* cria outros.
+- **Mudar a data ou cancelar para um lead:** toque no relógio da conversa.
+- O que já foi programado é uma cópia: editar o fluxo depois não muda os envios marcados.
+- Resposta do lead antes da data não cancela, a menos que você ligue *Cancelar se ele responder antes*. “Parar” cancela sempre.
+
 ## Follow-ups (novo)
 Na tela inicial, toque em *Follow-ups*. Nada vem pronto: você cria as etapas e escreve as mensagens.
 1. **Etapas:** dê nome e cor, adicione mensagens e o tempo de cada uma (minutos, horas ou dias). O conteúdo pode ser um texto ou um funil seu.
