@@ -40,12 +40,14 @@
   const active = (flow, id, phone, except) => of(id, phone).find((p) => p.flow === flow && p.id !== except && ['on', 'sending'].includes(p.st));
 
   /* ---------- disparos automáticos (Entrega, Upsell…): um toque na conversa programa uma cópia do fluxo ---------- */
-  /** N dias depois, no horário do fluxo. Se a hora de hoje já passou, fica para amanhã. */
+  /** Hora do envio pela regra do fluxo. Se a hora já passou, vai para o próximo dia (ou a próxima semana); só a data específica pode devolver o passado. */
   function atOf(w) {
     const now = new Date(), x = new Date(now), [h, m] = w.h.split(':');
-    x.setDate(x.getDate() + w.d);
+    if (w.m === 'min' || w.m === 'hora') return now.getTime() + w.n * (w.m === 'hora' ? 3600000 : 60000);
+    if (w.m === 'data') { const [a, b, c] = w.dt.split('-'); x.setFullYear(a, b - 1, c); }
+    else x.setDate(x.getDate() + (w.m === 'sem' ? (w.wd - x.getDay() + 7) % 7 : w.d));
     x.setHours(h, m, 0, 0);
-    if (x <= now) x.setDate(x.getDate() + 1);
+    if (x <= now && w.m !== 'data') x.setDate(x.getDate() + (w.m === 'sem' ? 7 : 1));
     return x.getTime();
   }
   /** Cópia com ids novos: mudar o fluxo depois não mexe no que já está programado. */
@@ -55,6 +57,7 @@
     const err = ZF.runner.validate(f);
     if (err) throw new Error(err);
     const p = planFrom(f, lead);
+    if (p.at <= Date.now()) throw new Error('A data deste disparo já passou. Escolha outra.');
     await put(p);
     return p;
   }
@@ -146,6 +149,7 @@
       if (db.some((x) => x.id === c.planId)) return void publish(c.chatId, c.phone);
       const f = ((await chrome.storage.local.get('zf_funnels')).zf_funnels || []).find((x) => x.id === c.funnelId && x.when);
       const p = Object.assign(planFrom(f || { id: c.funnelId, name: c.title, steps: [], when: { d: 0, h: '0:0', stop: false } }, { chatId: c.chatId, phone: c.phone, name: c.name, given: c.name }), { id: c.planId, at: c.at, made: c.t });
+      if (typeof c.stop === 'boolean') p.stopOnReply = c.stop;
       const err = f ? ZF.runner.validate(f) : 'este disparo não existe mais no PC';
       if (!err) try { return await put(p); } catch (e) { return fail(p, e.message); }
       if (!p.steps.length) p.steps = [{ id: ZF.store.uid(), type: 'text', text: '', delay: 0 }]; // as telas mostram a primeira mensagem
@@ -241,5 +245,5 @@
     return el;
   };
 
-  ZF.plans = { has: (id, phone) => db.some(same(id, phone)), pending: (id, phone) => of(id, phone).filter((p) => p.st === 'on').length, put, flow, active, atOf, remove, tick, apply, when, onChange: (f) => subs.add(f), get db() { return db; } };
+  ZF.plans = { has: (id, phone) => db.some(same(id, phone)), pending: (id, phone) => of(id, phone).filter((p) => p.st === 'on').length, put, flow, planFrom, active, atOf, remove, tick, apply, when, onChange: (f) => subs.add(f), get db() { return db; } };
 })();

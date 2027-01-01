@@ -179,6 +179,7 @@ kbd{font:inherit;font-size:11.5px;background:var(--fill);border-radius:5px;paddi
 .launcher.fu{top:calc(42% + 78px);height:52px;gap:3px;color:var(--orange)}.launcher.fu svg{font-size:20px}
 .launcher.au{top:calc(42% + 140px);height:52px;color:var(--green)}.launcher.au svg{font-size:20px}
 .autos{position:fixed;inset:auto 46px auto auto;top:min(42%,calc(100vh - 340px));margin:0;width:290px;max-height:320px;overflow-y:auto;padding:0;border:0;border-radius:16px;pointer-events:auto;color:var(--label);background:var(--solid);box-shadow:var(--shadow)}
+.autos .arow{display:flex;align-items:center;padding-right:12px}.autos .arow+.arow{border-top:.5px solid var(--sep)}.autos .arow .row{flex:1;min-width:0}.autos .arow .pill{flex:none}
 .autos .gtitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.autos .row:hover:enabled{background:var(--fill)}.autos .row:disabled{opacity:.55;cursor:default}
 .launcher .fn{font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}.launcher .fn:empty{display:none}
 .quick{flex-wrap:wrap;gap:6px;min-height:0;padding:10px 14px}.quick .vchip{padding:6px 11px;border-radius:14px}

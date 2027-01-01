@@ -44,7 +44,8 @@
     uid,
     COLORS,
     defaultFunnels,
-    /** Disparo automático: um funil com data. when: { d: dias depois do toque, h: horário, stop: cancela se o lead responder antes } */
+    /** Disparo automático: um funil com data. when: { h: horário, stop: cancela se o lead responder antes,
+     *  m: regra (sem ela vale 'd'): d = d dias depois do toque; min | hora = n minutos ou horas depois; sem = próximo dia da semana wd (0 = domingo); data = dt, AAAA-MM-DD }. d, h e stop existem sempre. */
     autoFunnel: (name, color) => ({ id: uid(), name, color, steps: [], when: { d: 1, h: '09:00', stop: false } }),
 
     async load() {

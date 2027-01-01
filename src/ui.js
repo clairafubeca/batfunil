@@ -237,7 +237,9 @@
   }
 
   /* ============================== Disparos automáticos da conversa ============================== */
-  const whenText = (w) => `${w.d ? plural(w.d, 'dia', 'dias') + ' depois' : 'No mesmo dia'}, às ${w.h}`;
+  const WEEK = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const whenText = (w) => (w.m === 'min' ? `${plural(w.n, 'minuto', 'minutos')} depois` : w.m === 'hora' ? `${plural(w.n, 'hora', 'horas')} depois`
+    : `${w.m === 'sem' ? 'Próximo dia: ' + WEEK[w.wd] : w.m === 'data' ? w.dt.split('-').reverse().join('/') : w.d ? plural(w.d, 'dia', 'dias') + ' depois' : 'No mesmo dia'}, às ${w.h}`);
   async function openAutos() {
     while (polling) await new Promise((r) => setTimeout(r, 50));
     await poll(); // a conversa guardada pode ter até 3 s: sem isto, daria para programar para o lead anterior
@@ -250,13 +252,23 @@
     autosEl.dataset.chat = c.id;
     autosEl.replaceChildren(h('div', { class: 'gtitle' }, `Programar para ${c.title || 'este lead'}`), ...S.funnels.filter((f) => f.when).map((f) => {
       const p = ZF.plans.active(f.id, c.id, c.phone), err = runner.validate(f);
+      const at = ZF.plans.atOf(f.when), past = at <= Date.now();
+      const pickTime = () => { // mesmo editor do follow-up: data, hora e mensagens só para este lead
+        autosEl.hidePopover(); setOpen(true);
+        if (S.screen === 'plan' && S.planDirty) return toast('Salve ou descarte antes o follow-up que está aberto', 'err');
+        S.plan = p ? structuredClone(p) : Object.assign(ZF.plans.planFrom(f, lead), { isNew: true }, past && { at: Date.now() + 3600000 });
+        S.planDirty = false;
+        go('plan', { dir: 'fwd' });
+      };
       const run = async (e) => {
+        if (!err && past) return pickTime();
         if (err) { autosEl.hidePopover(); setOpen(true); go('edit', { id: f.id, dir: 'fwd' }); return f.steps.length ? toast(err, 'err') : undefined; }
         e.currentTarget.disabled = true; // toque duplo
         try { toast(`Programado: ${f.name}, ${ZF.plans.when((await ZF.plans.flow(f, lead)).at).toLowerCase()}`); autosEl.hidePopover(); } catch (x) { toast(x.message, 'err'); drawAutos(); }
       };
-      return h('button', { class: 'row', disabled: !!p, onclick: run }, h('span', { class: 'fi', style: `--c:${f.color}` }, ic('cal')),
-        h('span', { class: 'meta' }, h('span', { class: 't' }, f.name || 'Sem nome'), h('span', { class: 's' }, p ? `Já programado: ${ZF.plans.when(p.at).toLowerCase()}` : !f.steps.length ? 'Vazio · toque para montar' : err ? 'Incompleto · toque para ajustar' : ZF.plans.when(ZF.plans.atOf(f.when)))));
+      return h('div', { class: 'arow' }, h('button', { class: 'row', disabled: !!p, onclick: run }, h('span', { class: 'fi', style: `--c:${f.color}` }, ic('cal')),
+        h('span', { class: 'meta' }, h('span', { class: 't' }, f.name || 'Sem nome'), h('span', { class: 's' }, p ? `Já programado: ${ZF.plans.when(p.at).toLowerCase()}` : !f.steps.length ? 'Vazio · toque para montar' : err ? 'Incompleto · toque para ajustar' : past ? 'A data já passou: escolha outra' : ZF.plans.when(at)))),
+        (p ? p.st === 'on' : !err) && h('button', { class: 'pill sec', onclick: pickTime }, p ? 'Mudar' : 'Escolher'));
     }));
   }
 
@@ -772,11 +784,25 @@
     const whenCard = () => {
       const w = f.when;
       const sw = h('button', { class: 'sw', role: 'switch', 'aria-checked': String(w.stop), 'aria-label': 'Cancelar se ele responder antes', onclick: () => { w.stop = !w.stop; sw.setAttribute('aria-checked', String(w.stop)); touch(); } });
+      const next = h('small', {}), rule = h('div', { class: 'row quick' });
+      const set = (o) => { Object.assign(w, o); touch(); show(); };
+      const show = () => { const at = ZF.plans.atOf(w); next.textContent = at <= Date.now() ? 'Esta data já passou.' : `Tocando agora, sairia: ${ZF.plans.when(at)} (horário deste computador).`; };
+      const num = (k, min, max, label) => h('input', { class: 'fld', type: 'number', min, max, value: w[k], 'aria-label': label, oninput: (e) => set({ [k]: Math.min(max, Math.max(min, Math.floor(Number(e.target.value)) || 0)) }) });
+      const draw = () => {
+        const m = w.m || 'd', span = m === 'min' || m === 'hora';
+        rule.replaceChildren(...[
+          m === 'd' && num('d', 0, 365, 'Dias depois'), span && num('n', 1, 999, 'Quantidade'),
+          h('select', { class: 'fld', 'aria-label': 'Regra', onchange: (e) => { const d = new Date(Date.now() + 86400000); set({ m: e.target.value, n: w.n || 1, wd: w.wd == null ? 1 : w.wd, dt: w.dt || new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }); draw(); } },
+            [['min', 'minutos depois'], ['hora', 'horas depois'], ['d', 'dias depois'], ['sem', 'dia da semana'], ['data', 'data específica']].map(([v, l]) => h('option', { value: v, selected: v === m }, l))),
+          m === 'sem' && h('select', { class: 'fld', 'aria-label': 'Dia da semana', onchange: (e) => set({ wd: Number(e.target.value) }) }, WEEK.map((l, i) => h('option', { value: i, selected: i === w.wd }, l))),
+          m === 'data' && h('input', { class: 'fld', type: 'date', value: w.dt, 'aria-label': 'Data', onchange: (e) => e.target.value && set({ dt: e.target.value }) }),
+          !span && 'às', !span && h('input', { class: 'fld', type: 'time', value: w.h, 'aria-label': 'Horário', onchange: (e) => e.target.value && set({ h: e.target.value }) }),
+        ].filter(Boolean));
+      };
+      draw(); show();
       return h('div', { class: 'group', style: 'margin-bottom:12px' },
-        h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Quando enviar'), h('small', {}, 'Conta do dia em que você tocar no botão da conversa. Horário deste computador.'))),
-        h('div', { class: 'row quick' },
-          h('input', { class: 'fld', type: 'number', min: 0, max: 365, value: w.d, 'aria-label': 'Dias depois', oninput: (e) => { w.d = Math.min(365, Math.max(0, Math.floor(Number(e.target.value)) || 0)); touch(); } }), 'dias depois, às',
-          h('input', { class: 'fld', type: 'time', value: w.h, 'aria-label': 'Horário', onchange: (e) => { if (e.target.value) { w.h = e.target.value; touch(); } } })),
+        h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Quando enviar'), next)),
+        rule,
         h('div', { class: 'row srow' }, h('div', { class: 'lt' }, h('b', {}, 'Cancelar se ele responder antes')), sw));
     };
 
@@ -843,7 +869,7 @@
       h('div', { class: 'hint' }, 'O WhatsApp Web precisa estar aberto neste computador na hora do envio.'));
     return h('div', { class: 'screen' },
       h('div', { class: 'bar' }, h('button', { class: 'tbtn', onclick: leave }, ic('chevL'), 'Voltar'), h('span', { class: 'sp' })),
-      h('div', { class: 'ltitle' }, p.isNew ? 'Novo follow-up' : 'Editar follow-up'), h('div', { class: 'sub' }, 'Para ' + (p.name || '+' + p.phone)),
+      h('div', { class: 'ltitle' }, p.title || (p.isNew ? 'Novo follow-up' : 'Editar follow-up')), h('div', { class: 'sub' }, 'Para ' + (p.name || '+' + p.phone)),
       scrollEl,
       h('div', { class: 'footbar' }, h('button', { class: 'pill sec big', title: 'Envia para a sua própria conversa', onclick: () => ready() && onTest(Object.assign({ name: 'Follow-up', color: '#ff9f0a' }, p)) }, ic('send'), 'Testar comigo'), ok));
   }

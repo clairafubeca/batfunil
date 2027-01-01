@@ -97,6 +97,16 @@ const cases = {
     await x.P.apply({ ...c, planId: 'plano02' }); assert.equal(x.st('plano02'), 'error'); assert.match(x.P.db.find((y) => y.id === 'plano02').err, /já está programado/);
     await x.P.apply({ ...c, planId: 'plano03', funnelId: 'sumiu' }); await x.P.apply({ ...c, planId: 'plano04', funnelId: a[2].id }); for (const id of ['plano03', 'plano04']) { assert.equal(x.st(id), 'error'); assert.equal(x.P.db.find((y) => y.id === id).steps.length, 1); }
   },
+  async regrasDeData() {
+    const T = new Date(2026, 0, 15, 10, 0).getTime(), x = await boot({}, T), w = (o) => ({ d: 1, h: '09:00', stop: false, ...o }), at = (...a) => new Date(2026, 0, ...a).getTime(); // quinta, 10h
+    const html = path.join(__dirname, '../../batzap/public/index.html'), m = fs.existsSync(html) && fs.readFileSync(html, 'utf8').match(/function flowAt\(w\) \{[\s\S]*?\n\}/);
+    const both = m ? [x.P.atOf, vm.runInContext(`(${m[0]})`, x.w)] : [x.P.atOf]; // o painel calcula a mesma hora
+    for (const [o, want] of [[{}, at(16, 9)], [{ m: 'd', d: 0 }, at(16, 9)], [{ m: 'min', n: 30 }, T + H / 2], [{ m: 'hora', n: 3 }, T + 3 * H], [{ m: 'sem', wd: 1 }, at(19, 9)], [{ m: 'sem', wd: 4 }, at(22, 9)], [{ m: 'sem', wd: 4, h: '11:30' }, at(15, 11, 30)], [{ m: 'data', dt: '2026-01-31', h: '18:45' }, at(31, 18, 45)], [{ m: 'data', dt: '2026-01-10' }, at(10, 9)]]) for (const f of both) assert.equal(f(w(o)), want, JSON.stringify(o));
+    const f = { id: 'fx', name: 'X', when: w({ m: 'data', dt: '2026-01-10' }), steps: [{ id: 's', type: 'text', text: 'oi', delay: 0 }] };
+    await assert.rejects(x.P.flow(f, LEAD), /já passou/); assert.equal(x.P.db.length, 0, 'data passada não sai na hora');
+    x.db.zf_funnels = [f]; const c = { id: 'c1', t: T, op: 'flow', planId: 'plano01', funnelId: 'fx', title: 'X', at: T + 5 * H, stop: true, ...LEAD }; await x.P.apply(c); assert.equal(x.P.db[0].at, T + 5 * H); assert.equal(x.P.db[0].stopOnReply, true, 'escolha do celular vale mais que a do fluxo');
+    await x.P.apply({ ...c, planId: 'plano02', stop: undefined, chatId: '5511@c.us', phone: '5511' }); assert.equal(x.P.db[1].stopOnReply, false, 'painel antigo: vale a do fluxo');
+  },
   async limpeza() { const x = await boot({ zf_m_velho: { d: 'data:,', t: '' } }); await x.w.ZF.store.gc([]); assert(!('zf_m_velho' in x.db), 'arquivo sem uso é apagado'); },
 };
 Promise.all(Object.entries(cases).map(([n, f]) => f().then(() => null, (e) => `${n}: ${e.stack}`))).then((r) => {

@@ -45,8 +45,9 @@ Com a conversa aberta, toque no relógio na borda direita (o número mostra quan
 
 ## Disparos automáticos: Entrega, Upsell… (novo)
 Com a conversa aberta, toque no calendário na borda direita e escolha o disparo: ele fica programado para aquele lead, na data do fluxo. No painel do celular, é o calendário ao lado do campo de mensagem.
-- **Montar:** na tela inicial, em *Disparos automáticos*, abra *Entrega* ou *Upsell* (vêm vazios) e monte as etapas como num funil: texto, imagem, vídeo, áudio e espera por resposta. Em *Quando enviar*, defina quantos dias depois do toque e o horário. *Novo disparo* cria outros.
-- **Mudar a data ou cancelar para um lead:** toque no relógio da conversa.
+- **Montar:** na tela inicial, em *Disparos automáticos*, abra *Entrega* ou *Upsell* (vêm vazios) e monte as etapas como num funil: texto, imagem, vídeo, áudio e espera por resposta. Em *Quando enviar*, escolha a regra: minutos, horas ou dias depois do toque, dia da semana ou data específica, com horário. *Novo disparo* cria outros.
+- **Dia e hora só para um lead:** na lista do calendário, toque em *Escolher* (ou *Mudar*, se já estiver programado). No celular dá também para *Enviar agora*.
+- **Mudar a data ou cancelar depois:** toque no relógio da conversa.
 - O que já foi programado é uma cópia: editar o fluxo depois não muda os envios marcados.
 - Resposta do lead antes da data não cancela, a menos que você ligue *Cancelar se ele responder antes*. “Parar” cancela sempre.
 
